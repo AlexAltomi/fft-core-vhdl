@@ -74,7 +74,7 @@ Precision against floating point is measured separately (SQNR), never by toleran
       inputs, back-to-back frames, flush mid-frame (zero-padded), in_valid during drain ignored, reset mid-frame
       and during drain; 0 LSB difference (GHDL; xsim run_all to confirm)
 - [x] baseline synthesis (week 6), xc7z020 stand-in, 100 MHz: WNS +0.718 ns, 28 DSP48E1, 1484 LUT
-      (335 as SRL), 787 FF, 0 BRAM; critical path is the clock-enable fanout (`doc/results/synth_baseline.md`)
+      (335 as SRL), 787 FF, 0 BRAM (N = 1024: WNS +1.309 ns, 36 DSP48E1, 3013 LUT); critical path is the clock-enable fanout (`doc/results/synth_baseline.md`)
 - [ ] trade-offs, report (weeks 7-8)
 
 ## Git flow

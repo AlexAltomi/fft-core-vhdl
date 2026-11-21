@@ -617,10 +617,13 @@ numbers: `doc/results/synth_baseline.md`; raw reports in `syn/reports/baseline/`
 
 Findings to act on in week 7 (not changed in the baseline, the design is fixed):
 - The critical path is the global clock enable: `ctrl` state -> `ce` LUT2 -> fanout 1134, 92 % of the 8.8 ns is routing.
-  The margin is only 0.7 ns at N = 256 and N = 1024 has more fanout. A registered or replicated `ce` would fix it but
-  changes the control timing (and possibly L), so it needs the owner's decision.
+  Measured at N = 1024 as well: WNS +1.309 ns with fanout 2346, 36 DSP48E1, 3013 LUTs (1272 SRL), 952 FFs, 0 BRAM.
+  The slack did not shrink with the fanout, so it is set by placement, not predictable; still the one net that limits
+  timing. A registered or replicated `ce` would remove the risk but changes the control timing (and possibly L), so it
+  needs the owner's decision.
 - OOC leaves `in_valid` unconstrained, so `in_valid -> ce` is untimed here.
-- fft_ctrl = 568 LUTs is unexplained; look at the hierarchy after the N = 1024 run.
+- fft_ctrl = 568 LUTs (N = 256) and 1005 LUTs (N = 1024) is unexplained: it grows with LOG2N, roughly 70 to 100 LUTs per
+  stage, so it is probably the per-stage phase/offset arithmetic counted under ctrl. Check in week 7.
 - Expected DSP count confirmed: 7 x 4 = 28. Stages 7 and 8 (D = 2, 1) use FFs for delay.
 
 ---

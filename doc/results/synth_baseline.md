@@ -20,6 +20,22 @@ fft_ctrl 568/0/41/0.
 Critical path (92 % routing, 1 LUT level): `ctrl/FSM state -> zero_in -> LUT2 (ce) -> ce of every register`,
 fanout 1134 on `ce`, 8.2 ns of net delay. Only +0.718 ns of margin comes from this one net.
 
+## N = 1024 (LOG2N = 10), same part and clock, `syn/reports/n1024/`
+
+| Metric | N = 256 | N = 1024 |
+|---|---|---|
+| WNS / WHS | +0.718 / +0.122 ns | +1.309 / +0.097 ns |
+| DSP48E1 | 28 | 36 (9 multiplying stages x 4) |
+| Slice LUTs (as shift register) | 1484 (335) | 3013 (1272) |
+| Slice registers | 787 | 952 |
+| BRAM | 0 | 0 |
+| fft_ctrl LUTs | 568 | 1005 |
+| `ce` fanout on the critical path | 1134 | 2346 |
+
+The critical path is the same net at both sizes (ctrl state -> LUT2 -> `ce`, about 92 % routing). WNS did not get
+worse with the doubled fanout, so the slack is set by placement of that one net and is not predictable from the
+fanout. Do not read the +1.309 as "N = 1024 is faster".
+
 Caveats:
 - OOC: 35 inputs have no input delay and 46 outputs no output delay, so `in_valid -> ce` is NOT timed. In a real
   design that path adds the upstream clock-to-out and routing to the same fanout.
