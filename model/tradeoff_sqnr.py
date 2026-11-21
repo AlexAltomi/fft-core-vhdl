@@ -1,6 +1,7 @@
 """tradeoff_sqnr.py - SQNR (and DC bias) of the bit-true model for trade-off variants B, C, G, H.
 
 Writes doc/results/sqnr.csv. Run from the project root:  python model/tradeoff_sqnr.py
+B uses the 18-bit twiddle of the hardware (a 24-bit twiddle does not fit the DSP48E1 18-bit B port).
 Input: white complex noise, sigma_x^2 = 0.25 (-6 dBFS), 20 trials per point, seed 2026.
 SQNR = sum|ref|^2 / sum|y - ref|^2 (broadband, all bins). DC error = |mean error of bin 0| in LSB of Q2.16
 (50 trials, uniform +-0.6), the bias that separates the rounding modes.
@@ -43,8 +44,8 @@ for N in (64, 256, 1024):                      # H: size (A is N = 256 row)
     add("H", "LOG2N", int(np.log2(N)), N, sqnr(N))
 for mode in ("convergent", "half_up", "truncate"):   # G: rounding mode
     add("G", "RND_MODE", mode, 256, sqnr(256, mode=mode), dc_error_lsb(mode=mode))
-for F in (12, 14, 15, 16, 18, 20, 22):         # B: datapath width W = F + 2 (twiddle fraction kept >= 16)
-    add("B", "DATA_W", F + 2, 256, sqnr(256, F=F, TW_F=max(F, 16)))
+for F in (12, 14, 15, 16, 18, 20, 22):         # B: datapath width W = F + 2, twiddle fixed at 18 bit (TW_F = 16)
+    add("B", "DATA_W", F + 2, 256, sqnr(256, F=F, TW_F=16))   # a wider twiddle would not fit the 18-bit DSP48E1 port
 for T in (10, 12, 14, 16):                     # C: twiddle width = TW_F + 2, datapath 18 bit
     add("C", "TW_W", T + 2, 256, sqnr(256, TW_F=T))
 
