@@ -1,0 +1,10 @@
+| Var | Config | SQNR dB | DC err LSB | LUT | (SRL) | FF | DSP48E1 | BRAM | WNS ns | Fmax est MHz |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A | baseline: N=256, 18-bit data/twiddle, convergent | 70.02 | 0.09 | 1484 | 335 | 787 | 28 | 0 | 0.718 | 108 |
+| G | rounding half-up | 66.78 | 2.42 | 1430 | 335 | 787 | 28 | 0 | 1.364 | 116 |
+| G | rounding truncate | 65.77 | 2.43 | 1433 | 355 | 709 | 28 | 0 | 0.849 | 109 |
+| H | size N=1024 | 64.05 |  | 3013 | 1272 | 952 | 36 | 0 | 1.309 | 115 |
+| H | size N=64 | 76.23 |  | 858 | 101 | 622 | 20 | 0 | 1.556 | 118 |
+
+Part xc7z020clg400-1 (stand-in for xc7a100t), Vivado 2025.2 out-of-context, 10 ns clock, one place-and-route per row.
+SQNR: bit-true model, white input at -6 dBFS (see sqnr.csv). Fmax est = 1000/(10-WNS), reg-to-reg only.

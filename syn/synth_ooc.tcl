@@ -5,6 +5,7 @@
 #   D:\FPGA\2025.2\Vivado\bin\vivado.bat -mode batch -source syn/synth_ooc.tcl -tclargs <tag> [GENERIC=value ...]
 #   e.g.  -tclargs baseline
 #         -tclargs n1024 LOG2N=10      (K=V or K V both work)
+#         -tclargs rnd_half_up RND_SEL=1   (0 convergent, 1 half-up, 2 truncate)
 # Reports: syn/reports/<tag>/  (utilisation post-synth and post-route, timing summary)
 
 set root   [file normalize [file join [file dirname [info script]] ..]]
@@ -34,7 +35,13 @@ set out [file join $root syn reports $tag]
 file mkdir $out
 
 read_vhdl -vhdl2008 [glob [file join $root rtl *.vhd]]
-synth_design -top fft_r2sdf -part $part -mode out_of_context {*}$gargs
+# RND_SEL=0|1|2 (CONVERGENT|HALF_UP|TRUNCATE) goes through a wrapper: Vivado cannot set an enum generic.
+set top fft_r2sdf
+if {[lsearch -glob $gargs RND_SEL=*] >= 0} {
+  read_vhdl -vhdl2008 [file join $root syn fft_r2sdf_rnd.vhd]
+  set top fft_r2sdf_rnd
+}
+synth_design -top $top -part $part -mode out_of_context {*}$gargs
 create_clock -name clk -period $clk_ns [get_ports clk]
 report_utilization -file [file join $out post_synth_util.rpt]
 
