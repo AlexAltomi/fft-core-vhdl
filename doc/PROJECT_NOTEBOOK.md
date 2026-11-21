@@ -406,7 +406,7 @@ z = rnd_shift(y·w, TW_W − 1), so the shift is 17 (16 twiddle fraction bits + 
 - Simulation assertion `fits(r, DOUT_W)` reports "overflow" at severity failure.
 - Synthesis (xc7z020, OOC, 10 ns): **4 DSP48E1, 12 LUT, 36 FF, WNS +5.8 ns** (MEASURED).
 
-### 9.6 `rtl/r2sdf_stage.vhd` (WEEK 3: BUILT, passes in GHDL; xsim, fault injection and commit pending)
+### 9.6 `rtl/r2sdf_stage.vhd` (WEEK 3: DONE; passes in xsim and GHDL, 5/5 injected faults caught)
 `r2sdf_stage(LOG2D = 7, DATA_W = 18, TW_W = 18, RND_MODE)`, ports
 `clk, ce, c : unsigned(LOG2D downto 0), x_re, x_im (DATA_W) → z_re, z_im (DATA_W)`.
 
@@ -483,7 +483,7 @@ corners, nyquist, zeros, stream3 (three back-to-back random frames in one file).
 | `tb_rnd_shift` | all 3243 rnd_shift vectors | PASS in xsim (MEASURED) |
 | `tb_cmult` | 3 DUTs (one per rounding mode) on the same stream; ce dropped every 7th cycle; expected values travel through a 4-deep queue that shifts only on enabled clocks | PASS, 10 060 × 3 in xsim (MEASURED) |
 | `tb_delay_line` | depths 1, 2, 5, 128 with ce stalls | PASS in xsim (MEASURED) |
-| `tb_stage` | 10 DUTs (LOG2D 0..9) in parallel, each with its own stall pattern (ce = 0 when cyc mod (6+k) = 3); c driven as n mod 2D; zeros after the stream; checks z after edge n against model sample n − (D+3) | **PASS in GHDL 4.1: 10 stages, 51 200 samples, 0 LSB** (MEASURED); xsim not yet run |
+| `tb_stage` | 10 DUTs (LOG2D 0..9) in parallel, each with its own stall pattern (ce = 0 when cyc mod (6+k) = 3); c driven as n mod 2D; zeros after the stream; checks z after edge n against model sample n − (D+3) | **PASS in xsim and GHDL 4.1: 10 stages, 51 200 samples, 0 LSB** (MEASURED) |
 
 Fault injection already done: tb_cmult and tb_delay_line, both fail correctly.
 For tb_stage it is still to do. Planned faults:
@@ -554,6 +554,36 @@ Each must FAIL; then restore and confirm PASS.
 - tb_fft: stream each `<case>_in.txt` (Q1.15), compare out against `<case>_exp.txt`
   (bit-reversed) on out_valid. Check out_k and out_sof. Measure L from first in_valid to
   first out_valid in enabled clocks. Start with N = 8, then 256, 64, 1024.
+
+### 11.3 Week 4 result (DONE: xsim and GHDL pass)
+
+Files: `rtl/fft_ctrl.vhd`, `rtl/fft_r2sdf.vhd`, `sim/tb_fft.vhd`; `sim/run_sim.py` gained `SWEEPS`
+so `tb_fft` runs once per LOG2N in {3, 6, 8, 10}.
+
+| Item | Result (MEASURED: xsim 2025.2 on the owner's PC and GHDL 4.1 in the cloud, identical) |
+|---|---|
+| tb_fft N = 8 / 64 / 256 / 1024 | PASS, 10 cases each (96 / 768 / 3072 / 12 288 samples), 0 LSB, out_k and out_sof checked |
+| Measured L (enabled clocks, first sample to first out_valid) | 19 / 87 / 287 / 1063 = (N − 1) + 4·LOG2N |
+| Full suite | 8/8 on GHDL (`--ghdl`); on xsim tb_fft 4/4 and tb_cmult, tb_delay_line, tb_rnd_shift, tb_stage all PASS (xsim step times 4 to 11 s, N = 1024 the longest) |
+| Fault injection on the RTL (throwaway copy, N = 8, offset also N = 256) | caught: stage offset +1, out_k not bit-reversed, valid delay L − 1, no valid gating, out_pos off by 1, n not cleared after drain. Equivalent (not a bug): not forcing zeros in DRAIN (a following frame cannot change the previous frame's outputs and is never marked valid) |
+
+Decisions made while building (not in the plan above):
+- `out_valid = v_out AND fresh`, `fresh` = register of ce. The output registers hold while ce = 0
+  (flush clock, input gaps); without the gate the held sample is flagged valid again and a consumer
+  sees duplicates. Found by tb_fft on stream3 (3 frames, flush one clock after the last sample).
+- n is cleared at the end of DRAIN so the next frame starts at position 0; no frame is in flight then.
+- `out_k = bitrev(pos)` with `pos = (n − L) mod N`, computed from the n register (no extra state).
+- tb_fft counts ENABLED clocks for L (the flush clock has ce = 0) and drives junk on in_re/in_im with
+  in_valid = 0 after the last sample.
+- Tooling lessons (xsim on Windows, found the hard way, all handled in `sim/run_sim.py`):
+  1. `xvhdl.bat` hung forever (no output, Ctrl+C ignored) once the command line reached ~600 characters
+     (547 ok, 603 hang; same files, same machine). Fix: paths relative to the build folder and compile
+     chunks of at most 360 characters.
+  2. `xelab.bat` split an unquoted `LOG2N=3` into `LOG2N 3` and then looked for a design unit `work.3`.
+     Fix: pass the elaboration as one command string with `-generic_top "LOG2N=3"`.
+  3. Every step now has stdin closed, a 600 s timeout that kills the process tree, a live progress line
+     and its command written to `run.log` before it starts. GHDL never showed any of this.
+- Not done yet (week 5): in_valid gaps inside a frame, reset mid-frame, flush mid-frame, N = 16/32/128/512 vectors.
 
 ---
 

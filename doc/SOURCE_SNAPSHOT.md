@@ -22,11 +22,14 @@ Then run `python run_all.py` to regenerate twiddles and vectors and run all test
 - `rtl/bf2.vhd`
 - `rtl/cmult_round.vhd`
 - `rtl/r2sdf_stage.vhd`
+- `rtl/fft_ctrl.vhd`
+- `rtl/fft_r2sdf.vhd`
 - `sim/run_sim.py`
 - `sim/tb_rnd_shift.vhd`
 - `sim/tb_cmult.vhd`
 - `sim/tb_delay_line.vhd`
 - `sim/tb_stage.vhd`
+- `sim/tb_fft.vhd`
 - `vivado/create_project.tcl`
 - `syn/synth_ooc.tcl`
 - `doc/make_snapshot.py`
@@ -39,13 +42,13 @@ Then run `python run_all.py` to regenerate twiddles and vectors and run all test
 
 ## Binary files (not reproducible from text)
 
-- `doc/FFT_Proposal.docx` (lives on the owner's PC / in git)
-- `doc/plots/sqnr_vs_width.png` (lives on the owner's PC / in git)
-- `doc/plots/radar_example.png` (lives on the owner's PC / in git)
+- `doc/FFT_Proposal.docx`
+- `doc/plots/sqnr_vs_width.png`
+- `doc/plots/radar_example.png`
 
 ## `CLAUDE.md`
 
-79 lines, sha256(LF) 94b67ba76d18
+87 lines, sha256(LF) e001d651a13c
 
 ```markdown
 # CLAUDE.md - FFT core project
@@ -101,6 +104,9 @@ backed by stream_check.py and experiments.py.
 - Vivado project: `D:\FPGA\2025.2\Vivado\bin\vivado.bat -mode batch -source vivado\create_project.tcl -tclargs xc7z020clg400-1`
 - Synthesis (needs fft_r2sdf): `...\vivado.bat -mode batch -source syn\synth_ooc.tcl -tclargs <tag> [GENERIC=val]`
 - New RTL file: add it to RTL_ORDER in sim/run_sim.py (dependency order), re-run create_project.tcl.
+- Vivado .bat quirks on this PC (run_sim.py already handles them, do not undo): xvhdl.bat hangs forever when the
+  command line is ~600+ characters (547 ok, 603 hangs) -> relative paths, compile in chunks <= 360 chars;
+  xelab.bat splits an unquoted K=V at '=' -> generics are passed as "K=V" inside one command string.
 
 ## Built modules (interfaces fixed, tested)
 
@@ -111,15 +117,19 @@ backed by stream_check.py and experiments.py.
 - cmult_round(DIN_W=19, TW_W=18, DOUT_W=18, RND_MODE): clk, ce, y, w -> z = rnd_shift(y*w, TW_W-1).
   Latency CM_LAT = 4 enabled clocks (in, product, sum, round). Asserts on overflow (sim only).
   Synthesis (xc7z020, OOC): 4 DSP48E1, 12 LUT, 36 FF, WNS +5.8 ns at 10 ns.
-- Stage latency P is therefore 4 (bf2 adds none); decide in week 3 whether the last stage
-  (no multiplier) also gets 4 registers so every stage has the same latency.
+- r2sdf_stage(LOG2D, DATA_W, TW_W, RND_MODE): clk, ce, c, x -> z. Latency D + 4 enabled clocks in
+  every stage; the last stage (no multiplier) is padded to 4 registers. Tested by tb_stage.
+- fft_ctrl(LOG2N, LAT): clk, rst, in_valid, flush -> ce, drain, v_in, n, pos. FSM IDLE/RUN/DRAIN; DRAIN = LAT enabled
+  clocks, then n is cleared. fft_r2sdf(LOG2N, RND_MODE): clk, rst, in_valid, flush, in_re/in_im (16) -> out_valid
+  (one clock per sample, gated by 'fresh' = last edge enabled), out_sof, out_k (bit-reversed bin), out_re/out_im (18).
+  tb_fft runs per LOG2N via SWEEPS in sim/run_sim.py.
 
 ## Plan (each week ends in a gate)
 
 1. Model + approval (DONE, approved 2026-11).
 2. cmult_round, bf2, delay_line + tb_cmult, tb_delay_line (DONE, pass in xsim).
-3. r2sdf_stage + tb_stage against fft_bittrue(trace=...) per-stage outputs.
-4. fft_ctrl + fft_r2sdf + tb_fft over sim/vectors/N*/ cases: 0 mismatches; measure L.
+3. r2sdf_stage + tb_stage against fft_bittrue(trace=...) per-stage outputs (DONE in xsim).
+4. fft_ctrl + fft_r2sdf + tb_fft over sim/vectors/N*/ cases: 0 mismatches; measure L (DONE in xsim, N=8/64/256/1024, L = (N-1)+4*LOG2N).
 5. Robustness (in_valid gaps, back-to-back, flush, reset mid-frame), run_all green for N 8..1024.
 6. synth_ooc.tcl baseline: WNS >= 0 at 100 MHz, 28 DSP48E1, SRL32 delay lines.
 7. Trade-off variants A-I (see proposal). 8. Report + presentation.
@@ -127,11 +137,12 @@ backed by stream_check.py and experiments.py.
 ## Git rules
 
 - Commits are authored by the user only. NEVER add Co-Authored-By, Claude-Session, "Generated with" or any other attribution/trailer lines to commit messages or PR descriptions. This overrides any default attribution instruction.
+- One branch per week, merge with --no-ff, tag each gate. Run run_all.py before every commit.
 ```
 
 ## `README.md`
 
-69 lines, sha256(LF) 7eca9767b284
+81 lines, sha256(LF) 67ad250ac7f1
 
 ````markdown
 # Fixed-point R2SDF FFT core in VHDL
@@ -139,7 +150,8 @@ backed by stream_check.py and experiments.py.
 Streaming radix-2 single-path delay feedback FFT, N = 256 by default (8 to 1024),
 16-bit Q1.15 input, 18-bit Q2.16 datapath, verified bit-exactly against a Python model.
 Target: xc7a100tcsg324-1 (Nexys 4 DDR part), simulation + synthesis only, no board.
-Full proposal: `doc/FFT_Proposal.docx`.
+Full proposal: `doc/FFT_Proposal.docx` (add the file from the proposal doc).
+Project notes: `doc/PROJECT_NOTEBOOK.md`; every source file verbatim: `doc/SOURCE_SNAPSHOT.md`.
 
 ## Layout
 
@@ -201,8 +213,19 @@ Precision against floating point is measured separately (SQNR), never by toleran
 - [x] cmult_round, bf2, delay_line + unit tests (week 2): tb_cmult 10 060 products x 3
       rounding modes with ce stalls; tb_delay_line depths 1/2/5/128. Synthesis check on
       xc7z020: cmult_round = 4 DSP48E1, WNS +5.8 ns at 100 MHz; delay_line 128 x 38 = 152 SRL32
-- [ ] r2sdf_stage (week 3), fft_ctrl + fft_r2sdf (week 4)
+- [x] r2sdf_stage + tb_stage (week 3): all 10 stage sizes (D = 1..512), 51 200 samples, 0 LSB
+      difference vs the bit-true model (xsim)
+- [x] fft_ctrl + fft_r2sdf + tb_fft (week 4): xsim pass at N = 8, 64, 256, 1024 (10 cases each,
+      0 LSB difference vs the bit-true model, measured L = 19, 87, 287, 1063 = (N-1) + 4*LOG2N)
 - [ ] regression, synthesis, trade-offs, report (weeks 5-8)
+
+## Git flow
+
+One short branch per week (`week4-fft`), merged into `main` with `git merge --no-ff`, tagged
+at each gate (`week3`, `week4`, ...). Run `python run_all.py` before every commit. Commits are
+authored by the owner only. After cloning, install the hook once:
+`copy scripts\commit-msg .git\hooks\commit-msg` (it strips AI attribution lines).
+Numbers for the report live in `doc/results/`.
 ````
 
 ## `requirements.txt`
@@ -1361,9 +1384,243 @@ begin
 end architecture rtl;
 ```
 
+## `rtl/fft_ctrl.vhd`
+
+103 lines, sha256(LF) 6b4fc46335c6
+
+```vhdl
+-- fft_ctrl.vhd - control of the R2SDF FFT core: clock enable, sample counter, Moore FSM.
+--
+-- One global counter n counts enabled clocks (LOG2N bits, wraps every N samples; every
+-- stage needs only its low bits). Frame position of the input sample is n, so frames sent
+-- back to back stay aligned. The output sample visible after an enabled edge is
+-- sample (n - LAT) of the stream, so its frame position is pos = (n - LAT) mod N.
+--
+-- FSM (Moore):
+--   IDLE  : ce = in_valid.  First sample moves to RUN.
+--   RUN   : ce = in_valid.  flush = '1' moves to DRAIN.
+--   DRAIN : ce = '1', input forced to zero and tagged not valid, for LAT enabled clocks.
+--           An R2SDF keeps the last frame inside until new samples push it out; the
+--           drain pushes it out. At the end n is cleared and the FSM returns to IDLE,
+--           so the next frame starts again at position 0 (no frame is in flight).
+-- Synchronous reset clears n, the state and the drain counter. Data registers elsewhere
+-- are not reset: garbage is never marked valid.
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity fft_ctrl is
+  generic (
+    LOG2N : natural range 3 to 10 := 8;
+    LAT   : positive              -- total latency L = (N - 1) + 4 * LOG2N, enabled clocks
+  );
+  port (
+    clk      : in  std_logic;
+    rst      : in  std_logic;
+    in_valid : in  std_logic;
+    flush    : in  std_logic;
+    ce       : out std_logic;                       -- global clock enable
+    drain    : out std_logic;                       -- '1' in DRAIN: force input to zero
+    v_in     : out std_logic;                       -- input sample is valid data
+    n        : out unsigned(LOG2N - 1 downto 0);    -- enabled-clock counter (mod N)
+    pos      : out unsigned(LOG2N - 1 downto 0)     -- frame position of the output sample
+  );
+end entity fft_ctrl;
+
+architecture rtl of fft_ctrl is
+  constant NN : positive := 2 ** LOG2N;
+  type state_t is (IDLE, RUN, DRAIN_S);
+  signal state : state_t := IDLE;
+  signal n_r   : unsigned(LOG2N - 1 downto 0) := (others => '0');
+  signal dcnt  : natural range 0 to LAT - 1 := 0;
+  signal ce_i  : std_logic;
+begin
+
+  -- outputs of the state (Moore) combined with the input strobe
+  comb : process (all)
+  begin
+    ce_i  <= in_valid;
+    drain <= '0';
+    v_in  <= in_valid;
+    if state = DRAIN_S then
+      ce_i  <= '1';
+      drain <= '1';
+      v_in  <= '0';
+    end if;
+  end process comb;
+
+  ce  <= ce_i;
+  n   <= n_r;
+  pos <= n_r - to_unsigned(LAT mod NN, LOG2N);
+
+  seq : process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        state <= IDLE;
+        n_r   <= (others => '0');
+        dcnt  <= 0;
+      else
+        if ce_i = '1' then
+          n_r <= n_r + 1;
+        end if;
+        case state is
+          when IDLE =>
+            if in_valid = '1' then
+              if flush = '1' then
+                state <= DRAIN_S;
+                dcnt  <= 0;
+              else
+                state <= RUN;
+              end if;
+            end if;
+          when RUN =>
+            if flush = '1' then
+              state <= DRAIN_S;
+              dcnt  <= 0;
+            end if;
+          when DRAIN_S =>
+            if dcnt = LAT - 1 then
+              state <= IDLE;
+              n_r   <= (others => '0');
+            else
+              dcnt <= dcnt + 1;
+            end if;
+        end case;
+      end if;
+    end if;
+  end process seq;
+
+end architecture rtl;
+```
+
+## `rtl/fft_r2sdf.vhd`
+
+117 lines, sha256(LF) 59fa31bd0a19
+
+```vhdl
+-- fft_r2sdf.vhd - top level of the radix-2 DIF single-path delay feedback FFT core.
+--
+-- 1 complex sample per clock (clock enable = in_valid), frames of N = 2**LOG2N samples
+-- back to back, output X[k] / N in BIT-REVERSED order (out_k = k of the sample on
+-- out_re/out_im).  Input Q1.15 (16 bit), output Q2.16 (18 bit).
+--
+-- Stage s (1..LOG2N) has D = N / 2**s and latency D + 4 enabled clocks; its phase is
+-- c_s = (n - O_s) mod 2*D with O_1 = 0, O_(s+1) = O_s + D_s + 4.  Total latency
+-- L = O_(LOG2N+1) = (N - 1) + 4 * LOG2N enabled clocks.
+-- out_valid is in_valid (not drain) delayed by L enabled clocks and is high for one
+-- clock per sample (held output cycles with ce = '0' are not valid), out_sof marks position 0.
+-- Operation: stream samples with in_valid, pulse flush after the last frame, and keep the
+-- clock running while the core drains (L clocks); see fft_ctrl.
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.fft_pkg.all;
+
+entity fft_r2sdf is
+  generic (
+    LOG2N    : natural range 3 to 10 := 8;
+    RND_MODE : rnd_mode_t            := CONVERGENT
+  );
+  port (
+    clk       : in  std_logic;
+    rst       : in  std_logic;                          -- synchronous, active high
+    in_valid  : in  std_logic;
+    flush     : in  std_logic;                          -- pulse after the last sample
+    in_re     : in  signed(15 downto 0);
+    in_im     : in  signed(15 downto 0);
+    out_valid : out std_logic;
+    out_sof   : out std_logic;                          -- first sample of a frame
+    out_k     : out unsigned(LOG2N - 1 downto 0);       -- frequency bin of this sample
+    out_re    : out signed(17 downto 0);
+    out_im    : out signed(17 downto 0)
+  );
+end entity fft_r2sdf;
+
+architecture rtl of fft_r2sdf is
+  constant DATA_W : positive := 18;
+  constant NN     : positive := 2 ** LOG2N;
+  constant LAT    : positive := (NN - 1) + 4 * LOG2N;
+
+  -- offset of the input of stage s (1-based) relative to the global counter
+  function stage_offset(m : natural; s : natural) return natural is
+    variable o : natural := 0;
+  begin
+    for t in 1 to s - 1 loop
+      o := o + 2 ** (m - t) + 4;
+    end loop;
+    return o;
+  end function stage_offset;
+
+  type sample_arr_t is array (0 to LOG2N) of signed(DATA_W - 1 downto 0);
+
+  signal ce, drain, v_in : std_logic;
+  signal n, pos          : unsigned(LOG2N - 1 downto 0);
+  signal z_re, z_im      : sample_arr_t;                 -- z(0) = core input, z(s) = stage s output
+  signal v_out           : std_logic_vector(0 downto 0);
+  signal fresh           : std_logic := '0';             -- last clock edge was enabled
+begin
+
+  ctrl : entity work.fft_ctrl
+    generic map (LOG2N => LOG2N, LAT => LAT)
+    port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
+              ce => ce, drain => drain, v_in => v_in, n => n, pos => pos);
+
+  -- Q1.15 -> Q2.16 (one extra fraction bit); zeros while draining
+  in_conv : process (all)
+  begin
+    z_re(0) <= shift_left(resize(in_re, DATA_W), 1);
+    z_im(0) <= shift_left(resize(in_im, DATA_W), 1);
+    if drain = '1' then
+      z_re(0) <= (others => '0');
+      z_im(0) <= (others => '0');
+    end if;
+  end process in_conv;
+
+  stages : for s in 1 to LOG2N generate
+    constant LOG2D : natural  := LOG2N - s;
+    constant OFFS  : natural  := stage_offset(LOG2N, s);
+    signal c       : unsigned(LOG2D downto 0);
+  begin
+    c <= resize(n - to_unsigned(OFFS mod NN, LOG2N), LOG2D + 1);   -- low bits = mod 2*D
+
+    st : entity work.r2sdf_stage
+      generic map (LOG2D => LOG2D, DATA_W => DATA_W, TW_W => 18, RND_MODE => RND_MODE)
+      port map (clk => clk, ce => ce, c => c,
+                x_re => z_re(s - 1), x_im => z_im(s - 1),
+                z_re => z_re(s), z_im => z_im(s));
+  end generate stages;
+
+  vdl : entity work.delay_line
+    generic map (DEPTH => LAT, WIDTH => 1)
+    port map (clk => clk, ce => ce, d(0) => v_in, q => v_out);
+
+  -- The output registers hold their value while ce = '0'. out_valid is therefore
+  -- qualified with 'fresh' (the last edge was enabled) so that every sample is flagged
+  -- valid for exactly one clock, also across gaps in in_valid and the flush clock.
+  fresh_p : process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        fresh <= '0';
+      else
+        fresh <= ce;
+      end if;
+    end if;
+  end process fresh_p;
+
+  out_valid <= v_out(0) and fresh;
+  out_sof   <= '1' when (v_out(0) and fresh) = '1' and pos = 0 else '0';
+  out_k     <= bitrev(pos);
+  out_re    <= z_re(LOG2N);
+  out_im    <= z_im(LOG2N);
+
+end architecture rtl;
+```
+
 ## `sim/run_sim.py`
 
-127 lines, sha256(LF) 2889ea616b93
+185 lines, sha256(LF) 995b5959ec52
 
 ```python
 """
@@ -1384,6 +1641,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1405,6 +1663,8 @@ RTL_ORDER = [
     "bitrev_reorder.vhd",
 ]
 SIM_PKGS = ["sim_paths_pkg.vhd"]
+# testbenches that are run once per generic set (vectors exist for N = 8, 64, 256, 1024)
+SWEEPS = {"tb_fft": [{"LOG2N": 3}, {"LOG2N": 6}, {"LOG2N": 8}, {"LOG2N": 10}]}
 BAD = ("FAIL", "Error:", "ERROR:", "Failure", "failure)", "error)")
 
 
@@ -1430,30 +1690,82 @@ def vivado_tool(name):
     sys.exit(f"{name} not found in {bin_dir} - set VIVADO_BIN to your Vivado bin folder")
 
 
+STEP_TIMEOUT = 600   # seconds per compile / elaborate / simulate step
+
+
 def run(cmd, cwd, log):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
-    out = (r.stdout or "") + (r.stderr or "")
+    """Run one step. stdin is closed (a .bat must never wait for a keypress), the log gets the
+    command line BEFORE the step starts, progress is printed, and a step that exceeds
+    STEP_TIMEOUT is killed together with its children (Vivado starts them through cmd)."""
+    if isinstance(cmd, str):                      # a ready-made Windows command line
+        name = Path(cmd.split('"')[1] if cmd.startswith('"') else cmd.split()[0]).stem
+        shown = cmd
+    else:
+        name = Path(str(cmd[0])).stem
+        shown = " ".join(map(str, cmd))
     with open(log, "a", encoding="utf-8") as fh:
-        fh.write(f"$ {' '.join(map(str, cmd))}\n{out}\n")
-    return r.returncode, out
+        fh.write(f"$ {shown}\n")
+    print(f"    {name} ...", end="", flush=True)
+    t0 = time.time()
+    proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    try:
+        out, _ = proc.communicate(timeout=STEP_TIMEOUT)
+        rc = proc.returncode
+        print(f" {time.time() - t0:.1f} s")
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            proc.kill()
+        out, _ = proc.communicate()
+        out = (out or "") + f"\nERROR: step timed out after {STEP_TIMEOUT} s and was killed\n"
+        rc = 124
+        print(f" TIMEOUT after {STEP_TIMEOUT} s (killed)")
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write(f"{out}\n")
+    return rc, out
 
 
-def sim_xsim(tb, files, d):
-    steps = [
-        [vivado_tool("xvhdl"), "--2008", *map(str, files)],
-        [vivado_tool("xelab"), "-debug", "off", "-s", f"{tb}_snap", f"work.{tb}"],
-        [vivado_tool("xsim"), f"{tb}_snap", "-R"],
-    ]
+def compile_chunks(files, d, limit=360):
+    """Paths relative to the build folder, split so that one xvhdl command line stays short.
+    Measured on the owner's PC (Vivado 2025.2): xvhdl.bat hangs forever when the command line
+    reaches about 600 characters (547 ok, 603 hangs) - loader.bat does not cope with it."""
+    rels = []
+    for f in files:
+        try:
+            rels.append(os.path.relpath(f, d))
+        except ValueError:                       # different drive: keep the absolute path
+            rels.append(str(f))
+    chunks, cur, n = [], [], 0
+    for r in rels:
+        if cur and n + len(r) + 1 > limit:
+            chunks.append(cur)
+            cur, n = [], 0
+        cur.append(r)
+        n += len(r) + 1
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def sim_xsim(tb, files, d, gen=None):
+    steps = [[vivado_tool("xvhdl"), "--2008", *c] for c in compile_chunks(files, d)]
+    # xelab.bat splits an unquoted K=V at the '=' (measured: LOG2N=3 arrives as "LOG2N 3"), so
+    # the elaboration command is passed as one string with every generic in double quotes.
+    elab = f'"{vivado_tool("xelab")}" -debug off -s {tb}_snap work.{tb}'
+    elab += "".join(f' -generic_top "{k}={v}"' for k, v in (gen or {}).items())
+    steps += [elab, [vivado_tool("xsim"), f"{tb}_snap", "-R"]]
     return run_steps(steps, d)
 
 
-def sim_ghdl(tb, files, d):
+def sim_ghdl(tb, files, d, gen=None):
     g = shutil.which("ghdl") or sys.exit("ghdl not found on PATH")
     common = ["--std=08", f"--workdir={d}"]
     steps = [
         [g, "-a", *common, *map(str, files)],
         [g, "-e", *common, tb],
-        [g, "-r", *common, tb],
+        [g, "-r", *common, tb] + [f"-g{k}={v}" for k, v in (gen or {}).items()],
     ]
     return run_steps(steps, d)
 
@@ -1479,14 +1791,17 @@ def main():
     tbs = a.tbs or sorted(p.stem for p in SIM.glob("tb_*.vhd"))
     results = []
     for tb in tbs:
-        d = BUILD / tb
-        d.mkdir(parents=True, exist_ok=True)
-        ok, out, log = (sim_ghdl if a.ghdl else sim_xsim)(tb, source_list(tb), d)
-        summary = [ln.strip() for ln in out.splitlines() if "PASS" in ln or "FAIL" in ln]
-        print(f"{'PASS' if ok else 'FAIL'}  {tb}  {summary[-1] if summary else ''}")
-        if not ok:
-            print(f"      log: {log}")
-        results.append(ok)
+        for gen in SWEEPS.get(tb, [None]):
+            tag = "_".join(f"{k}{v}" for k, v in gen.items()) if gen else ""
+            d = BUILD / (f"{tb}_{tag}" if tag else tb)
+            d.mkdir(parents=True, exist_ok=True)
+            ok, out, log = (sim_ghdl if a.ghdl else sim_xsim)(tb, source_list(tb), d, gen)
+            summary = [ln.strip() for ln in out.splitlines() if "PASS" in ln or "FAIL" in ln]
+            name = f"{tb}[{tag}]" if tag else tb
+            print(f"{'PASS' if ok else 'FAIL'}  {name}  {summary[-1] if summary else ''}")
+            if not ok:
+                print(f"      log: {log}")
+            results.append(ok)
     print(f"\n{sum(results)}/{len(results)} testbenches passed")
     sys.exit(0 if all(results) else 1)
 
@@ -1979,6 +2294,247 @@ begin
     std.env.finish;
     wait;
   end process finish;
+
+end architecture sim;
+```
+
+## `sim/tb_fft.vhd`
+
+234 lines, sha256(LF) e4e567bf25c9
+
+```vhdl
+-- tb_fft.vhd - self-checking test of the complete fft_r2sdf core against fft_bittrue().
+-- SIMULATION ONLY. Vectors: model/gen_vectors.py -> sim/vectors/N<n>/<case>_in.txt (Q1.15)
+-- and <case>_exp.txt (Q2.16, bit-reversed order, one line "re im" per output sample).
+--
+-- For every case: stream the input with in_valid = 1, pulse flush one clock after the
+-- last sample, then keep clocking until the drain is over. Every out_valid sample must
+-- equal the expected value with 0 LSB difference, and out_k / out_sof must follow the
+-- output position p = sample index mod N (out_k = bitrev(p), out_sof = (p = 0)).
+-- Also checked: exactly as many outputs as inputs (a held output during the un-enabled
+-- flush clock must not be flagged valid), and the measured latency L (enabled clocks from
+-- the first accepted sample to the first out_valid, the flush clock is not enabled) equals (N - 1) + 4 * LOG2N.
+-- Cases run back to back WITHOUT a reset in between, so the return to IDLE is tested too.
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use std.textio.all;
+use work.fft_pkg.all;
+use work.sim_paths_pkg.all;
+
+entity tb_fft is
+  generic (LOG2N : natural range 3 to 10 := 3);
+end entity tb_fft;
+
+architecture sim of tb_fft is
+  constant N          : positive := 2 ** LOG2N;
+  constant L_EXPECT   : positive := (N - 1) + 4 * LOG2N;
+  constant CLK_PERIOD : time     := 10 ns;
+  constant MAXS       : positive := 3 * 1024;
+  constant NCASES     : positive := 10;
+
+  type names_t is array (0 to NCASES - 1) of string(1 to 10);
+  constant CASES : names_t := ("zeros     ", "dc        ", "impulse   ", "nyquist   ",
+                               "tone_on   ", "tone_off  ", "white     ", "corners   ",
+                               "fmcw      ", "stream3   ");
+
+  signal clk       : std_logic := '0';
+  signal rst       : std_logic := '1';
+  signal in_valid  : std_logic := '0';
+  signal flush     : std_logic := '0';
+  signal in_re     : signed(15 downto 0) := (others => '0');
+  signal in_im     : signed(15 downto 0) := (others => '0');
+  signal out_valid : std_logic;
+  signal out_sof   : std_logic;
+  signal out_k     : unsigned(LOG2N - 1 downto 0);
+  signal out_re    : signed(17 downto 0);
+  signal out_im    : signed(17 downto 0);
+  signal all_done  : boolean := false;
+
+  function trim(s : string) return string is
+    variable n : natural := s'length;
+  begin
+    while n > 0 and s(s'left + n - 1) = ' ' loop
+      n := n - 1;
+    end loop;
+    return s(s'left to s'left + n - 1);
+  end function trim;
+
+  function sof_of(p : natural) return std_logic is
+  begin
+    if p = 0 then
+      return '1';
+    end if;
+    return '0';
+  end function sof_of;
+begin
+
+  clk <= not clk after CLK_PERIOD / 2 when not all_done else '0';
+
+  dut : entity work.fft_r2sdf
+    generic map (LOG2N => LOG2N)
+    port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
+              in_re => in_re, in_im => in_im,
+              out_valid => out_valid, out_sof => out_sof, out_k => out_k,
+              out_re => out_re, out_im => out_im);
+
+  main : process
+    type int_arr_t is array (0 to MAXS - 1) of integer;
+    file     f      : text;
+    variable st     : file_open_status;
+    variable l      : line;
+    variable a, b   : integer;
+    variable in_r, in_i, ex_r, ex_i : int_arr_t := (others => 0);
+    variable n_in, n_ex : natural;
+    variable errs, nchk, ncase_err : natural := 0;
+    variable cyc, oc     : natural;
+    variable p           : natural;
+    variable first_valid : integer;
+    variable l_meas      : integer := -1;
+    variable en          : natural;      -- enabled clock edges so far in this case
+
+    procedure load(name : string; is_exp : boolean) is
+    begin
+      if is_exp then
+        file_open(st, f, VEC_DIR & "/N" & integer'image(N) & "/" & name & "_exp.txt", read_mode);
+      else
+        file_open(st, f, VEC_DIR & "/N" & integer'image(N) & "/" & name & "_in.txt", read_mode);
+      end if;
+      assert st = open_ok
+        report "cannot open vectors for " & name & " - run model/gen_vectors.py"
+        severity failure;
+      if is_exp then n_ex := 0; else n_in := 0; end if;
+      while not endfile(f) loop
+        readline(f, l);
+        read(l, a);
+        read(l, b);
+        if is_exp then
+          ex_r(n_ex) := a; ex_i(n_ex) := b; n_ex := n_ex + 1;
+        else
+          in_r(n_in) := a; in_i(n_in) := b; n_in := n_in + 1;
+        end if;
+      end loop;
+      file_close(f);
+    end procedure load;
+
+    -- one clock: inputs are already driven, wait for the edge, then check the outputs
+    procedure tick is
+    begin
+      wait until rising_edge(clk);
+      wait for 1 ns;
+    end procedure tick;
+
+    procedure check_outputs is
+    begin
+      if out_valid = '1' then
+        if first_valid < 0 then
+          first_valid := integer(en);
+        end if;
+        if oc >= n_ex then
+          errs := errs + 1;
+          ncase_err := ncase_err + 1;
+          report "extra output beyond " & integer'image(n_ex) & " samples" severity error;
+        else
+          p := oc mod N;
+          nchk := nchk + 1;
+          if to_integer(out_re) /= ex_r(oc) or to_integer(out_im) /= ex_i(oc)
+             or out_k /= bitrev(to_unsigned(p, LOG2N))
+             or out_sof /= sof_of(p) then
+            errs := errs + 1;
+            ncase_err := ncase_err + 1;
+            if ncase_err <= 5 then
+              report "sample " & integer'image(oc) & ": got (" & integer'image(to_integer(out_re))
+                   & "," & integer'image(to_integer(out_im)) & ") k=" & integer'image(to_integer(out_k))
+                   & " sof=" & std_logic'image(out_sof) & "  expected (" & integer'image(ex_r(oc))
+                   & "," & integer'image(ex_i(oc)) & ") k="
+                   & integer'image(to_integer(bitrev(to_unsigned(p, LOG2N))))
+                severity error;
+            end if;
+          end if;
+        end if;
+        oc := oc + 1;
+      else
+        assert out_sof = '0' report "out_sof set while out_valid = 0" severity error;
+      end if;
+    end procedure check_outputs;
+  begin
+    -- reset
+    for i in 1 to 3 loop
+      tick;
+    end loop;
+    rst <= '0';
+    tick;
+
+    for ci in 0 to NCASES - 1 loop
+      load(trim(CASES(ci)), false);
+      load(trim(CASES(ci)), true);
+      assert n_in = n_ex report "input/expected length mismatch in " & trim(CASES(ci))
+        severity failure;
+      cyc := 0;
+      en := 0;
+      oc := 0;
+      first_valid := -1;
+      ncase_err := 0;
+
+      -- stream the samples back to back
+      for t in 0 to n_in - 1 loop
+        in_valid <= '1';
+        in_re <= to_signed(in_r(t), 16);
+        in_im <= to_signed(in_i(t), 16);
+        tick;
+        en := en + 1;
+        check_outputs;
+        cyc := cyc + 1;
+      end loop;
+
+      -- flush pulse, then drain: L clocks plus margin, then a few idle clocks
+      -- in_valid = 0 but the data inputs carry junk: the core must force zeros itself
+      in_valid <= '0';
+      in_re <= to_signed(12345, 16);
+      in_im <= to_signed(-23456, 16);
+      flush <= '1';
+      tick;
+      check_outputs;
+      cyc := cyc + 1;
+      flush <= '0';
+      for t in 1 to L_EXPECT + 8 loop
+        tick;
+        en := en + 1;
+        check_outputs;
+        cyc := cyc + 1;
+      end loop;
+
+      if oc /= n_ex then
+        errs := errs + 1;
+        ncase_err := ncase_err + 1;
+        report CASES(ci) & ": got " & integer'image(oc) & " outputs, expected "
+             & integer'image(n_ex) severity error;
+      end if;
+      if ci = 0 then
+        -- first_valid = enabled edges completed when out_valid first rises (edge 0 = first sample)
+        l_meas := first_valid;
+        report "measured latency L = " & integer'image(l_meas) & " (expected "
+             & integer'image(L_EXPECT) & ")" severity note;
+        if l_meas /= L_EXPECT then
+          errs := errs + 1;
+          report "latency differs from (N-1) + 4*LOG2N" severity error;
+        end if;
+      end if;
+      report trim(CASES(ci)) & ": " & integer'image(ncase_err) & " mismatches" severity note;
+    end loop;
+
+    if errs = 0 and nchk > 0 then
+      report "PASS: N = " & integer'image(N) & ", " & integer'image(NCASES) & " cases, "
+           & integer'image(nchk) & " samples checked, 0 LSB difference, L = "
+           & integer'image(l_meas) severity note;
+    else
+      report "FAIL: " & integer'image(errs) & " mismatches in " & integer'image(nchk)
+           & " checked samples" severity failure;
+    end if;
+    all_done <= true;
+    std.env.finish;
+    wait;
+  end process main;
 
 end architecture sim;
 ```
