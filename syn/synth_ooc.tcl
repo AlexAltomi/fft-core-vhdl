@@ -4,8 +4,7 @@
 # Usage, from the project root:
 #   D:\FPGA\2025.2\Vivado\bin\vivado.bat -mode batch -source syn/synth_ooc.tcl -tclargs <tag> [GENERIC=value ...]
 #   e.g.  -tclargs baseline
-#         -tclargs w20 DATA_W=20
-#         -tclargs n1024 LOG2N=10
+#         -tclargs n1024 LOG2N=10      (K=V or K V both work)
 # Reports: syn/reports/<tag>/  (utilisation post-synth and post-route, timing summary)
 
 set root   [file normalize [file join [file dirname [info script]] ..]]
@@ -19,8 +18,18 @@ set clk_ns 10.0   ;# 100 MHz target (requirement R6)
 
 set tag [lindex $argv 0]
 if {$tag eq ""} { set tag baseline }
+# vivado.bat splits K=V at '=' into two arguments (K and V), so accept both forms.
 set gargs {}
-foreach g [lrange $argv 1 end] { lappend gargs -generic $g }
+set rest [lrange $argv 1 end]
+for {set i 0} {$i < [llength $rest]} {incr i} {
+  set g [lindex $rest $i]
+  if {[string first = $g] < 0} {
+    incr i
+    set g ${g}=[lindex $rest $i]
+  }
+  lappend gargs -generic $g
+}
+puts "generics: $gargs"
 set out [file join $root syn reports $tag]
 file mkdir $out
 
