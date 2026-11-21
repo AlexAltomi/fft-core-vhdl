@@ -9,8 +9,10 @@
 -- L = O_(LOG2N+1) = (N - 1) + 4 * LOG2N enabled clocks.
 -- out_valid is in_valid (not drain) delayed by L enabled clocks and is high for one
 -- clock per sample (held output cycles with ce = '0' are not valid), out_sof marks position 0.
--- Operation: stream samples with in_valid, pulse flush after the last frame, and keep the
--- clock running while the core drains (L clocks); see fft_ctrl.
+-- Operation: stream samples with in_valid, pulse flush after the last sample (or together with
+-- it), and keep the clock running while the core drains (L clocks, in_valid ignored); see
+-- fft_ctrl.  A flush in the middle of a frame zero-pads that frame to N samples (all N outputs
+-- valid).  A reset in the middle of a frame discards it (no output from it appears).
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -53,7 +55,7 @@ architecture rtl of fft_r2sdf is
 
   type sample_arr_t is array (0 to LOG2N) of signed(DATA_W - 1 downto 0);
 
-  signal ce, drain, v_in : std_logic;
+  signal ce, zero_in, v_in, warm : std_logic;
   signal n, pos          : unsigned(LOG2N - 1 downto 0);
   signal z_re, z_im      : sample_arr_t;                 -- z(0) = core input, z(s) = stage s output
   signal v_out           : std_logic_vector(0 downto 0);
@@ -63,14 +65,14 @@ begin
   ctrl : entity work.fft_ctrl
     generic map (LOG2N => LOG2N, LAT => LAT)
     port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
-              ce => ce, drain => drain, v_in => v_in, n => n, pos => pos);
+              ce => ce, zero_in => zero_in, v_in => v_in, warm => warm, n => n, pos => pos);
 
-  -- Q1.15 -> Q2.16 (one extra fraction bit); zeros while draining
+  -- Q1.15 -> Q2.16 (one extra fraction bit); zeros while padding / draining
   in_conv : process (all)
   begin
     z_re(0) <= shift_left(resize(in_re, DATA_W), 1);
     z_im(0) <= shift_left(resize(in_im, DATA_W), 1);
-    if drain = '1' then
+    if zero_in = '1' then
       z_re(0) <= (others => '0');
       z_im(0) <= (others => '0');
     end if;
@@ -97,6 +99,8 @@ begin
   -- The output registers hold their value while ce = '0'. out_valid is therefore
   -- qualified with 'fresh' (the last edge was enabled) so that every sample is flagged
   -- valid for exactly one clock, also across gaps in in_valid and the flush clock.
+  -- 'warm' masks valid bits that were still inside the (reset-less) valid delay line when
+  -- the core was reset in the middle of a frame.
   fresh_p : process (clk)
   begin
     if rising_edge(clk) then
@@ -108,8 +112,8 @@ begin
     end if;
   end process fresh_p;
 
-  out_valid <= v_out(0) and fresh;
-  out_sof   <= '1' when (v_out(0) and fresh) = '1' and pos = 0 else '0';
+  out_valid <= v_out(0) and fresh and warm;
+  out_sof   <= '1' when (v_out(0) and fresh and warm) = '1' and pos = 0 else '0';
   out_k     <= bitrev(pos);
   out_re    <= z_re(LOG2N);
   out_im    <= z_im(LOG2N);

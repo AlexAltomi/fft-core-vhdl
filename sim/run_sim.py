@@ -38,8 +38,9 @@ RTL_ORDER = [
     "bitrev_reorder.vhd",
 ]
 SIM_PKGS = ["sim_paths_pkg.vhd"]
-# testbenches that are run once per generic set (vectors exist for N = 8, 64, 256, 1024)
-SWEEPS = {"tb_fft": [{"LOG2N": 3}, {"LOG2N": 6}, {"LOG2N": 8}, {"LOG2N": 10}]}
+# testbenches that are run once per generic set (gen_vectors.py writes N = 8 .. 1024)
+SWEEPS = {"tb_fft": [{"LOG2N": m} for m in range(3, 11)]}   # N = 8 .. 1024, vectors for every N
+
 BAD = ("FAIL", "Error:", "ERROR:", "Failure", "failure)", "error)")
 
 

@@ -583,7 +583,32 @@ Decisions made while building (not in the plan above):
      Fix: pass the elaboration as one command string with `-generic_top "LOG2N=3"`.
   3. Every step now has stdin closed, a 600 s timeout that kills the process tree, a live progress line
      and its command written to `run.log` before it starts. GHDL never showed any of this.
-- Not done yet (week 5): in_valid gaps inside a frame, reset mid-frame, flush mid-frame, N = 16/32/128/512 vectors.
+- Week 5 closed the open items above, see 11.4.
+
+### 11.4 Week 5 result (robustness; GHDL pass, xsim pending)
+
+Files changed: `rtl/fft_ctrl.vhd` (PAD state, `zero_in` replaces `drain`, `warm` output), `rtl/fft_r2sdf.vhd`
+(`out_valid = v_out AND fresh AND warm`), `sim/tb_fft.vhd` (rewritten), `sim/run_sim.py` (SWEEPS LOG2N 3..10),
+`model/gen_vectors.py` (N = 16/32/128/512 and a `partial` case).
+
+Decisions (asked of the owner): flush mid-frame zero-pads to the frame end, all N outputs valid, equal to the FFT of
+the padded input; in_valid during DRAIN is ignored and documented (no `busy` port).
+
+| Item | Result (MEASURED, GHDL 4.1) |
+|---|---|
+| tb_fft, LOG2N 3..10 | PASS, 29 runs each, 288 / 577 / 1159 / 2325 / 4659 / 9329 / 18 671 / 37 357 samples, 0 LSB |
+| L | 19 / 31 / 51 / 87 / 155 / 287 / 547 / 1063 = (N - 1) + 4*LOG2N, re-measured after every reset |
+| Full GHDL suite | 12/12, 3 min 29 s |
+| TDD | tb_fft was RED against the week 4 RTL (partial frame not padded; phantom valid bit after reset: L = 18, 9 outputs instead of 8), then GREEN |
+| Fault injection (N = 8 and 64) | all caught: no PAD, no warm mask, PAD one clock late, in_valid accepted in DRAIN, PAD not zeroing, flush ignores same-clock sample, warm-up one clock short, warm counter not reset |
+
+Scenarios in tb_fft: (1) all 11 cases plain; (2) random gaps (1..8 idle clocks, one of 25) with junk on the inputs;
+(3) flush together with the last sample, and mid-frame; (4) in_valid with junk during drain; (5) reset after 1 sample,
+after N/2+1 samples and during drain, each followed by a clean frame.
+
+Why `warm`: the valid delay line is an SRL without reset, so a reset mid-frame left valid bits that came out as phantom
+outputs L - 1 clocks later. `warm` is a saturating counter of enabled clocks since reset; out_valid is masked until it
+reaches L. The data path needs no reset (garbage is never marked valid).
 
 ---
 

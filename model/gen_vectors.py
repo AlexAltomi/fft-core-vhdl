@@ -16,7 +16,7 @@ gen_vectors.py - writes test vectors for the VHDL testbenches into sim/vectors/.
   sim/vectors/N<N>/<case>_exp.txt    bit-true output in HARDWARE ORDER (bit-reversed),
                                      one line per sample: "re im" (Q2.16 integers)
 
-Usage:  python model/gen_vectors.py              (N = 8, 64, 256, 1024)
+Usage:  python model/gen_vectors.py              (N = 8, 64, 256, 1024, then 16, 32, 128, 512)
         python model/gen_vectors.py --n 8 256
 """
 import argparse
@@ -165,9 +165,28 @@ def write_fft_case(d, name, x, N):
     (d / f"{name}_exp.txt").write_text("\n".join(exp) + "\n", newline="\n")
 
 
+def write_partial_case(d, N, seed):
+    """'partial': one full random frame, then a frame that stops after P = 5N/8 samples.
+    flush mid-frame zero-pads that frame to N samples, so the expected output is 2 * N lines
+    (the second frame is the FFT of the zero-padded input) while the input has N + P lines."""
+    rng = np.random.default_rng(seed + 7 * N)
+    P = (5 * N) // 8
+    x = rng.uniform(-1, 1, N + P) + 1j * rng.uniform(-1, 1, N + P)
+    qr, qi = quant_in(x)
+    zr, zi = np.concatenate([qr, np.zeros(N - P, np.int64)]), np.concatenate([qi, np.zeros(N - P, np.int64)])
+    exp = []
+    for f in range(2):
+        sl = slice(f * N, (f + 1) * N)
+        yr, yi = fft_bittrue(zr[sl] << (F - IN_F), zi[sl] << (F - IN_F))
+        exp += [f"{a} {b}" for a, b in zip(yr, yi)]
+    (d / "partial_in.txt").write_text("\n".join(f"{a} {b}" for a, b in zip(qr, qi)) + "\n", newline="\n")
+    (d / "partial_exp.txt").write_text("\n".join(exp) + "\n", newline="\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, nargs="+", default=[8, 64, 256, 1024])
+    # first four keep the random stream (and therefore the vectors) of weeks 1-4 unchanged
+    ap.add_argument("--n", type=int, nargs="+", default=[8, 64, 256, 1024, 16, 32, 128, 512])
     ap.add_argument("--seed", type=int, default=2026)
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
@@ -192,7 +211,8 @@ def main():
         cs = cases(N, rng)
         for name, x in cs.items():
             write_fft_case(d, name, x, N)
-        print(f"N{N}: {len(cs)} cases -> {d}")
+        write_partial_case(d, N, a.seed)
+        print(f"N{N}: {len(cs) + 1} cases -> {d}")
 
 
 if __name__ == "__main__":
