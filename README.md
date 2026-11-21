@@ -67,7 +67,7 @@ Precision against floating point is measured separately (SQNR), never by toleran
       rounding modes with ce stalls; tb_delay_line depths 1/2/5/128. Synthesis check on
       xc7z020: cmult_round = 4 DSP48E1, WNS +5.8 ns at 100 MHz; delay_line 128 x 38 = 152 SRL32
 - [x] r2sdf_stage + tb_stage (week 3): all 10 stage sizes (D = 1..512), 51 200 samples, 0 LSB
-      difference vs the bit-true model (GHDL; xsim run pending)
+      difference vs the bit-true model (xsim)
 - [ ] fft_ctrl + fft_r2sdf + tb_fft (week 4)
 - [ ] regression, synthesis, trade-offs, report (weeks 5-8)
 
