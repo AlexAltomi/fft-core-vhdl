@@ -1,0 +1,25 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Generated (rebuild with: python run_all.py)
+sim/vectors/
+sim/sim_paths_pkg.vhd
+model/*.png
+
+# Simulation and synthesis output
+sim/build/
+syn/reports/
+vivado/fft_core/
+.Xil/
+xsim.dir/
+*.jou
+*.log
+*.pb
+*.wdb
+*.str
+dfx_runtime.txt
+
+# Office lock files
+~$*

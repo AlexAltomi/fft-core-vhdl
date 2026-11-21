@@ -1,0 +1,40 @@
+# synth_ooc.tcl - out-of-context synthesis + implementation of fft_r2sdf (trade-off study).
+# Needs rtl/fft_r2sdf.vhd (plan week 4). No board, no XDC: the clock is defined here.
+#
+# Usage, from the project root:
+#   D:\FPGA\2025.2\Vivado\bin\vivado.bat -mode batch -source syn/synth_ooc.tcl -tclargs <tag> [GENERIC=value ...]
+#   e.g.  -tclargs baseline
+#         -tclargs w20 DATA_W=20
+#         -tclargs n1024 LOG2N=10
+# Reports: syn/reports/<tag>/  (utilisation post-synth and post-route, timing summary)
+
+set root   [file normalize [file join [file dirname [info script]] ..]]
+set part   xc7a100tcsg324-1   ;# override with the FFT_PART environment variable
+if {[info exists ::env(FFT_PART)]} { set part $::env(FFT_PART) }
+if {[llength [get_parts -quiet $part]] == 0} {
+  puts "ERROR: part $part is not installed. Install Artix-7 or set FFT_PART (e.g. xc7z020clg400-1)."
+  exit 1
+}
+set clk_ns 10.0   ;# 100 MHz target (requirement R6)
+
+set tag [lindex $argv 0]
+if {$tag eq ""} { set tag baseline }
+set gargs {}
+foreach g [lrange $argv 1 end] { lappend gargs -generic $g }
+set out [file join $root syn reports $tag]
+file mkdir $out
+
+read_vhdl -vhdl2008 [glob [file join $root rtl *.vhd]]
+synth_design -top fft_r2sdf -part $part -mode out_of_context {*}$gargs
+create_clock -name clk -period $clk_ns [get_ports clk]
+report_utilization -file [file join $out post_synth_util.rpt]
+
+opt_design
+place_design
+route_design
+report_utilization              -file [file join $out post_route_util.rpt]
+report_utilization -hierarchical -file [file join $out post_route_util_hier.rpt]
+report_timing_summary           -file [file join $out post_route_timing.rpt]
+
+set wns [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
+puts "RESULT $tag on $part: WNS = $wns ns at $clk_ns ns period. Reports in $out"

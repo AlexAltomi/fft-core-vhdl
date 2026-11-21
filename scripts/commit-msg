@@ -1,0 +1,3 @@
+#!/bin/sh
+# Remove AI attribution lines from the commit message (project rule: commits are authored by the user only).
+sed -i -e '/^Co-Authored-By:.*Claude/Id' -e '/^Claude-Session:/d' -e '/Generated with \[Claude Code\]/d' "$1"
