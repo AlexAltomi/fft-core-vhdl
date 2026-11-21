@@ -1,6 +1,9 @@
 | Var | Config | SQNR dB | DC err LSB | LUT | (SRL) | FF | DSP48E1 | BRAM | WNS ns | Fmax est MHz |
 |---|---|---|---|---|---|---|---|---|---|---|
 | A | baseline: N=256, 18-bit data/twiddle, convergent | 70.02 | 0.09 | 1484 | 335 | 787 | 28 | 0 | 0.718 | 108 |
+| C | twiddle 12 bit | 64.97 |  | 1381 | 335 | 783 | 28 | 0 | 1.189 | 113 |
+| C | twiddle 14 bit | 68.91 |  | 1419 | 335 | 784 | 28 | 0 | 1.573 | 119 |
+| C | twiddle 16 bit | 70.04 |  | 1446 | 335 | 787 | 28 | 0 | 1.677 | 120 |
 | E | stage D=2 without multiplier (bit-exact) | 70.02 | 0.09 | 1539 | 358 | 826 | 24 | 0 | 1.813 | 122 |
 | G | rounding half-up | 66.78 | 2.42 | 1430 | 335 | 787 | 28 | 0 | 1.364 | 116 |
 | G | rounding truncate | 65.77 | 2.43 | 1433 | 355 | 709 | 28 | 0 | 0.849 | 109 |

@@ -34,7 +34,21 @@ puts "generics: $gargs"
 set out [file join $root syn reports $tag]
 file mkdir $out
 
-read_vhdl -vhdl2008 [glob [file join $root rtl *.vhd]]
+# TW_W=<w> (variant C): swap rtl/twiddle_pkg.vhd for the generated syn/twiddle/twiddle_pkg_w<w>.vhd
+# (model/gen_twiddles.py --tw-w <w>); the default 18-bit package is used when TW_W is absent or 18.
+set rtl_files [glob [file join $root rtl *.vhd]]
+set twi [lsearch -glob $gargs TW_W=*]
+if {$twi >= 0} {
+  set tw [string range [lindex $gargs $twi] 5 end]
+  if {$tw != 18} {
+    set pkg [file join $root syn twiddle twiddle_pkg_w$tw.vhd]
+    if {![file exists $pkg]} { puts "ERROR: $pkg missing (run gen_twiddles.py --tw-w $tw --out syn/twiddle/twiddle_pkg_w$tw.vhd)"; exit 1 }
+    set keep {}
+    foreach f $rtl_files { if {[file tail $f] ne "twiddle_pkg.vhd"} { lappend keep $f } }
+    set rtl_files [concat $keep [list $pkg]]
+  }
+}
+read_vhdl -vhdl2008 $rtl_files
 # RND_SEL=0|1|2 (CONVERGENT|HALF_UP|TRUNCATE) goes through a wrapper: Vivado cannot set an enum generic.
 set top fft_r2sdf
 if {[lsearch -glob $gargs RND_SEL=*] >= 0} {

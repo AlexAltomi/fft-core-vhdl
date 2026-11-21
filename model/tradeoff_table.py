@@ -21,6 +21,9 @@ TAGS = {
     "n1024":        ("H", "size N=1024",                                      ("H", "LOG2N", "10")),
     "rnd_half_up":  ("G", "rounding half-up",                                 ("G", "RND_MODE", "half_up")),
     "rnd_truncate": ("G", "rounding truncate",                                ("G", "RND_MODE", "truncate")),
+    "c_tw12":       ("C", "twiddle 12 bit",                                   ("C", "TW_W", "12")),
+    "c_tw14":       ("C", "twiddle 14 bit",                                   ("C", "TW_W", "14")),
+    "c_tw16":       ("C", "twiddle 16 bit",                                   ("C", "TW_W", "16")),
 }
 
 
