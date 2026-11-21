@@ -16,6 +16,7 @@ CLK_NS = 10.0
 # tag -> (variant, description, (sqnr.csv variant, param, value))
 TAGS = {
     "baseline":     ("A", "baseline: N=256, 18-bit data/twiddle, convergent", ("G", "RND_MODE", "convergent")),
+    "varE":         ("E", "stage D=2 without multiplier (bit-exact)",       ("G", "RND_MODE", "convergent")),
     "n64":          ("H", "size N=64",                                        ("H", "LOG2N", "6")),
     "n1024":        ("H", "size N=1024",                                      ("H", "LOG2N", "10")),
     "rnd_half_up":  ("G", "rounding half-up",                                 ("G", "RND_MODE", "half_up")),

@@ -17,6 +17,12 @@
 -- D + CM_LAT = D + 4 enabled clocks relative to the stage input.  The control uses the
 -- same constant for every stage, so the last stage (D = 1, twiddle always 1.0) has no
 -- multiplier but the same four register levels.
+--
+-- TRIVIAL_TW (variant E, only for LOG2D = 1, D = 2): the twiddles of that stage are exactly
+-- W[0] = 1 and W[1] = -j for every N, so the multiplier is replaced by a swap and negate
+-- ((a + jb) * (-j) = b - ja) in front of the same three registers and the same single rounding.
+-- rnd_shift(v * 2**(TW_W-2), TW_W-1) = rnd_shift(v, 1) for all three rounding modes, so the
+-- output is bit-identical (checked exhaustively in Python and by tb_stage / tb_fft).
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -28,7 +34,8 @@ entity r2sdf_stage is
     LOG2D    : natural    := 7;            -- D = 2**LOG2D = N / 2**s, 0 .. 9
     DATA_W   : positive   := 18;           -- sample width Q2.(DATA_W-2)
     TW_W     : positive   := 18;           -- twiddle width Q2.(TW_W-2)
-    RND_MODE : rnd_mode_t := CONVERGENT
+    RND_MODE : rnd_mode_t := CONVERGENT;
+    TRIVIAL_TW : boolean  := false         -- LOG2D = 1 only: swap/negate instead of the multiplier
   );
   port (
     clk  : in  std_logic;
@@ -76,7 +83,7 @@ begin
               y_re => y_re, y_im => y_im, fb_re => fb_re, fb_im => fb_im);
 
   ------------------------------------------------------------------ stages with a multiplier
-  with_mult : if LOG2D > 0 generate
+  with_mult : if LOG2D > 0 and not (TRIVIAL_TW and LOG2D = 1) generate
     constant STEP : positive := 2 ** (9 - LOG2D);      -- master-table stride
     constant ONE  : integer  := 2 ** (TW_W - 2);       -- 1.0 in Q2.(TW_W-2)
     type rom_t is array (0 to D - 1) of signed(TW_W - 1 downto 0);
@@ -116,6 +123,48 @@ begin
       port map (clk => clk, ce => ce, y_re => y_re, y_im => y_im,
                 w_re => w_re, w_im => w_im, z_re => z_re, z_im => z_im);
   end generate with_mult;
+
+  ------------------------------------------------------------------ trivial twiddles (D = 2)
+  -- fill phase, c(0) = 0: W = 1  -> z = y / 2
+  -- fill phase, c(0) = 1: W = -j -> z = (y_im - j*y_re) / 2
+  -- butterfly phase: W = 1.  Same four register levels as cmult_round, no DSP48E1.
+  trivial_stage : if TRIVIAL_TW and LOG2D = 1 generate
+    signal swap         : std_logic;
+    signal r1_re, r1_im : signed(DATA_W + 1 downto 0) := (others => '0');   -- one extra bit for -y
+    signal r2_re, r2_im : signed(DATA_W + 1 downto 0) := (others => '0');
+    signal r3_re, r3_im : signed(DATA_W + 1 downto 0) := (others => '0');
+    signal r4_re, r4_im : signed(DATA_W - 1 downto 0) := (others => '0');
+  begin
+    swap <= (not phase_bf) and c(0);
+    pipe : process (clk)
+      variable q_re, q_im : signed(DATA_W + 1 downto 0);
+    begin
+      if rising_edge(clk) then
+        if ce = '1' then
+          if swap = '1' then
+            r1_re <= resize(y_im, DATA_W + 2);
+            r1_im <= -resize(y_re, DATA_W + 2);
+          else
+            r1_re <= resize(y_re, DATA_W + 2);
+            r1_im <= resize(y_im, DATA_W + 2);
+          end if;
+          r2_re <= r1_re;
+          r2_im <= r1_im;
+          r3_re <= r2_re;
+          r3_im <= r2_im;
+          q_re := rnd_shift(r3_re, 1, RND_MODE);
+          q_im := rnd_shift(r3_im, 1, RND_MODE);
+          assert fits(q_re, DATA_W) and fits(q_im, DATA_W)
+            report "r2sdf_stage: trivial stage result exceeds " & integer'image(DATA_W) & " bits"
+            severity failure;
+          r4_re <= resize(q_re, DATA_W);
+          r4_im <= resize(q_im, DATA_W);
+        end if;
+      end if;
+    end process pipe;
+    z_re <= r4_re;
+    z_im <= r4_im;
+  end generate trivial_stage;
 
   ------------------------------------------------------------------ last stage (D = 1)
   -- Twiddle is always 1.0, so z = rnd_shift(y, 1).  Same four register levels as

@@ -21,7 +21,8 @@ use work.fft_pkg.all;
 entity fft_r2sdf is
   generic (
     LOG2N    : natural range 3 to 10 := 8;
-    RND_MODE : rnd_mode_t            := CONVERGENT
+    RND_MODE : rnd_mode_t            := CONVERGENT;
+    TRIVIAL_STAGE : natural range 0 to 1 := 0     -- 1: stage with D = 2 has no multiplier (variant E)
   );
   port (
     clk       : in  std_logic;
@@ -86,7 +87,8 @@ begin
     c <= resize(n - to_unsigned(OFFS mod NN, LOG2N), LOG2D + 1);   -- low bits = mod 2*D
 
     st : entity work.r2sdf_stage
-      generic map (LOG2D => LOG2D, DATA_W => DATA_W, TW_W => 18, RND_MODE => RND_MODE)
+      generic map (LOG2D => LOG2D, DATA_W => DATA_W, TW_W => 18, RND_MODE => RND_MODE,
+                   TRIVIAL_TW => (TRIVIAL_STAGE = 1))
       port map (clk => clk, ce => ce, c => c,
                 x_re => z_re(s - 1), x_im => z_im(s - 1),
                 z_re => z_re(s), z_im => z_im(s));

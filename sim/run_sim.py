@@ -39,7 +39,11 @@ RTL_ORDER = [
 ]
 SIM_PKGS = ["sim_paths_pkg.vhd"]
 # testbenches that are run once per generic set (gen_vectors.py writes N = 8 .. 1024)
-SWEEPS = {"tb_fft": [{"LOG2N": m} for m in range(3, 11)]}   # N = 8 .. 1024, vectors for every N
+SWEEPS = {
+    "tb_fft": [{"LOG2N": m} for m in range(3, 11)]                        # N = 8 .. 1024, vectors for every N
+              + [{"LOG2N": m, "TRIVIAL_STAGE": 1} for m in (3, 8, 10)],   # variant E: stage D = 2 without multiplier
+    "tb_stage": [{"TRIVIAL": "false"}, {"TRIVIAL": "true"}],
+}
 
 BAD = ("FAIL", "Error:", "ERROR:", "Failure", "failure)", "error)")
 

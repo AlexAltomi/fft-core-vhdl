@@ -28,7 +28,10 @@ use work.fft_pkg.all;
 use work.sim_paths_pkg.all;
 
 entity tb_fft is
-  generic (LOG2N : natural range 3 to 10 := 3);
+  generic (
+    LOG2N         : natural range 3 to 10 := 3;
+    TRIVIAL_STAGE : natural range 0 to 1  := 0     -- 1: stage with D = 2 without multiplier (variant E)
+  );
 end entity tb_fft;
 
 architecture sim of tb_fft is
@@ -79,7 +82,7 @@ begin
   clk <= not clk after CLK_PERIOD / 2 when not all_done else '0';
 
   dut : entity work.fft_r2sdf
-    generic map (LOG2N => LOG2N)
+    generic map (LOG2N => LOG2N, TRIVIAL_STAGE => TRIVIAL_STAGE)
     port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
               in_re => in_re, in_im => in_im,
               out_valid => out_valid, out_sof => out_sof, out_k => out_k,
