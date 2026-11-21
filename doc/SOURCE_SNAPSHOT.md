@@ -48,7 +48,7 @@ Then run `python run_all.py` to regenerate twiddles and vectors and run all test
 
 ## `CLAUDE.md`
 
-87 lines, sha256(LF) e001d651a13c
+88 lines, sha256(LF) 032bb7a2df95
 
 ```markdown
 # CLAUDE.md - FFT core project
@@ -119,8 +119,9 @@ backed by stream_check.py and experiments.py.
   Synthesis (xc7z020, OOC): 4 DSP48E1, 12 LUT, 36 FF, WNS +5.8 ns at 10 ns.
 - r2sdf_stage(LOG2D, DATA_W, TW_W, RND_MODE): clk, ce, c, x -> z. Latency D + 4 enabled clocks in
   every stage; the last stage (no multiplier) is padded to 4 registers. Tested by tb_stage.
-- fft_ctrl(LOG2N, LAT): clk, rst, in_valid, flush -> ce, drain, v_in, n, pos. FSM IDLE/RUN/DRAIN; DRAIN = LAT enabled
-  clocks, then n is cleared. fft_r2sdf(LOG2N, RND_MODE): clk, rst, in_valid, flush, in_re/in_im (16) -> out_valid
+- fft_ctrl(LOG2N, LAT): clk, rst, in_valid, flush -> ce, zero_in, v_in, warm, n, pos. FSM IDLE/RUN/PAD/DRAIN. flush mid-frame
+  -> PAD (zeros tagged valid until the frame is complete, so all N outputs appear); DRAIN = LAT enabled clocks with
+  in_valid ignored, then n is cleared. warm = LAT enabled clocks since reset (masks phantom valid bits after a reset). fft_r2sdf(LOG2N, RND_MODE): clk, rst, in_valid, flush, in_re/in_im (16) -> out_valid
   (one clock per sample, gated by 'fresh' = last edge enabled), out_sof, out_k (bit-reversed bin), out_re/out_im (18).
   tb_fft runs per LOG2N via SWEEPS in sim/run_sim.py.
 
@@ -130,7 +131,7 @@ backed by stream_check.py and experiments.py.
 2. cmult_round, bf2, delay_line + tb_cmult, tb_delay_line (DONE, pass in xsim).
 3. r2sdf_stage + tb_stage against fft_bittrue(trace=...) per-stage outputs (DONE in xsim).
 4. fft_ctrl + fft_r2sdf + tb_fft over sim/vectors/N*/ cases: 0 mismatches; measure L (DONE in xsim, N=8/64/256/1024, L = (N-1)+4*LOG2N).
-5. Robustness (in_valid gaps, back-to-back, flush, reset mid-frame), run_all green for N 8..1024.
+5. Robustness (in_valid gaps, back-to-back, flush, reset mid-frame), run_all green for N 8..1024 (DONE in GHDL, 8 sizes x 29 runs; xsim pending).
 6. synth_ooc.tcl baseline: WNS >= 0 at 100 MHz, 28 DSP48E1, SRL32 delay lines.
 7. Trade-off variants A-I (see proposal). 8. Report + presentation.
 
@@ -142,7 +143,7 @@ backed by stream_check.py and experiments.py.
 
 ## `README.md`
 
-81 lines, sha256(LF) 67ad250ac7f1
+84 lines, sha256(LF) 19ee14fbce69
 
 ````markdown
 # Fixed-point R2SDF FFT core in VHDL
@@ -217,11 +218,14 @@ Precision against floating point is measured separately (SQNR), never by toleran
       difference vs the bit-true model (xsim)
 - [x] fft_ctrl + fft_r2sdf + tb_fft (week 4): xsim pass at N = 8, 64, 256, 1024 (10 cases each,
       0 LSB difference vs the bit-true model, measured L = 19, 87, 287, 1063 = (N-1) + 4*LOG2N)
-- [ ] regression, synthesis, trade-offs, report (weeks 5-8)
+- [x] robustness (week 5): tb_fft for N = 8..1024 (all 8 sizes), 29 runs each: random in_valid gaps with junk
+      inputs, back-to-back frames, flush mid-frame (zero-padded), in_valid during drain ignored, reset mid-frame
+      and during drain; 0 LSB difference (GHDL; xsim run_all to confirm)
+- [ ] synthesis, trade-offs, report (weeks 6-8)
 
 ## Git flow
 
-One short branch per week (`week4-fft`), merged into `main` with `git merge --no-ff`, tagged
+One short branch per week (`week5-robust`), merged into `main` with `git merge --no-ff`, tagged
 at each gate (`week3`, `week4`, ...). Run `python run_all.py` before every commit. Commits are
 authored by the owner only. After cloning, install the hook once:
 `copy scripts\commit-msg .git\hooks\commit-msg` (it strips AI attribution lines).
@@ -510,7 +514,7 @@ if __name__ == "__main__":
 
 ## `model/gen_vectors.py`
 
-199 lines, sha256(LF) 6a5662f1c6ba
+219 lines, sha256(LF) 03f940dbf56b
 
 ```python
 """
@@ -531,7 +535,7 @@ gen_vectors.py - writes test vectors for the VHDL testbenches into sim/vectors/.
   sim/vectors/N<N>/<case>_exp.txt    bit-true output in HARDWARE ORDER (bit-reversed),
                                      one line per sample: "re im" (Q2.16 integers)
 
-Usage:  python model/gen_vectors.py              (N = 8, 64, 256, 1024)
+Usage:  python model/gen_vectors.py              (N = 8, 64, 256, 1024, then 16, 32, 128, 512)
         python model/gen_vectors.py --n 8 256
 """
 import argparse
@@ -680,9 +684,28 @@ def write_fft_case(d, name, x, N):
     (d / f"{name}_exp.txt").write_text("\n".join(exp) + "\n", newline="\n")
 
 
+def write_partial_case(d, N, seed):
+    """'partial': one full random frame, then a frame that stops after P = 5N/8 samples.
+    flush mid-frame zero-pads that frame to N samples, so the expected output is 2 * N lines
+    (the second frame is the FFT of the zero-padded input) while the input has N + P lines."""
+    rng = np.random.default_rng(seed + 7 * N)
+    P = (5 * N) // 8
+    x = rng.uniform(-1, 1, N + P) + 1j * rng.uniform(-1, 1, N + P)
+    qr, qi = quant_in(x)
+    zr, zi = np.concatenate([qr, np.zeros(N - P, np.int64)]), np.concatenate([qi, np.zeros(N - P, np.int64)])
+    exp = []
+    for f in range(2):
+        sl = slice(f * N, (f + 1) * N)
+        yr, yi = fft_bittrue(zr[sl] << (F - IN_F), zi[sl] << (F - IN_F))
+        exp += [f"{a} {b}" for a, b in zip(yr, yi)]
+    (d / "partial_in.txt").write_text("\n".join(f"{a} {b}" for a, b in zip(qr, qi)) + "\n", newline="\n")
+    (d / "partial_exp.txt").write_text("\n".join(exp) + "\n", newline="\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, nargs="+", default=[8, 64, 256, 1024])
+    # first four keep the random stream (and therefore the vectors) of weeks 1-4 unchanged
+    ap.add_argument("--n", type=int, nargs="+", default=[8, 64, 256, 1024, 16, 32, 128, 512])
     ap.add_argument("--seed", type=int, default=2026)
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
@@ -707,7 +730,8 @@ def main():
         cs = cases(N, rng)
         for name, x in cs.items():
             write_fft_case(d, name, x, N)
-        print(f"N{N}: {len(cs)} cases -> {d}")
+        write_partial_case(d, N, a.seed)
+        print(f"N{N}: {len(cs) + 1} cases -> {d}")
 
 
 if __name__ == "__main__":
@@ -1386,7 +1410,7 @@ end architecture rtl;
 
 ## `rtl/fft_ctrl.vhd`
 
-103 lines, sha256(LF) 6b4fc46335c6
+138 lines, sha256(LF) 01707e2ce1dc
 
 ```vhdl
 -- fft_ctrl.vhd - control of the R2SDF FFT core: clock enable, sample counter, Moore FSM.
@@ -1398,13 +1422,21 @@ end architecture rtl;
 --
 -- FSM (Moore):
 --   IDLE  : ce = in_valid.  First sample moves to RUN.
---   RUN   : ce = in_valid.  flush = '1' moves to DRAIN.
+--   RUN   : ce = in_valid.  flush = '1' moves to DRAIN, or to PAD when the frame is incomplete
+--           (the sample accepted in the same clock as flush counts).
+--   PAD   : ce = '1', input forced to zero but tagged VALID, until the frame is complete
+--           (n wraps to 0). A flush in the middle of a frame therefore yields the FFT of the
+--           zero-padded frame with all N outputs valid. in_valid is ignored.
 --   DRAIN : ce = '1', input forced to zero and tagged not valid, for LAT enabled clocks.
 --           An R2SDF keeps the last frame inside until new samples push it out; the
 --           drain pushes it out. At the end n is cleared and the FSM returns to IDLE,
 --           so the next frame starts again at position 0 (no frame is in flight).
--- Synchronous reset clears n, the state and the drain counter. Data registers elsewhere
--- are not reset: garbage is never marked valid.
+--           in_valid is ignored while draining (the sender waits LAT clocks after flush).
+-- Synchronous reset clears n, the state, the drain counter and the warm-up counter.
+-- Data registers elsewhere are not reset: garbage is never marked valid.  The valid delay
+-- line (an SRL, no reset) can still hold valid bits of an aborted frame after a reset, so
+-- 'warm' stays low until LAT enabled clocks have passed since the reset; the top level
+-- masks out_valid with it.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -1420,8 +1452,9 @@ entity fft_ctrl is
     in_valid : in  std_logic;
     flush    : in  std_logic;
     ce       : out std_logic;                       -- global clock enable
-    drain    : out std_logic;                       -- '1' in DRAIN: force input to zero
+    zero_in  : out std_logic;                       -- '1' in PAD and DRAIN: force input to zero
     v_in     : out std_logic;                       -- input sample is valid data
+    warm     : out std_logic;                       -- '1' when LAT enabled clocks passed since reset
     n        : out unsigned(LOG2N - 1 downto 0);    -- enabled-clock counter (mod N)
     pos      : out unsigned(LOG2N - 1 downto 0)     -- frame position of the output sample
   );
@@ -1429,26 +1462,37 @@ end entity fft_ctrl;
 
 architecture rtl of fft_ctrl is
   constant NN : positive := 2 ** LOG2N;
-  type state_t is (IDLE, RUN, DRAIN_S);
+  type state_t is (IDLE, RUN, PAD, DRAIN_S);
   signal state : state_t := IDLE;
   signal n_r   : unsigned(LOG2N - 1 downto 0) := (others => '0');
   signal dcnt  : natural range 0 to LAT - 1 := 0;
   signal ce_i  : std_logic;
+  signal n_nxt : unsigned(LOG2N - 1 downto 0);       -- value of n after this clock edge
+  signal wcnt  : natural range 0 to LAT := 0;        -- enabled clocks since reset, saturating
 begin
 
   -- outputs of the state (Moore) combined with the input strobe
   comb : process (all)
   begin
-    ce_i  <= in_valid;
-    drain <= '0';
-    v_in  <= in_valid;
-    if state = DRAIN_S then
-      ce_i  <= '1';
-      drain <= '1';
-      v_in  <= '0';
-    end if;
+    ce_i    <= in_valid;
+    zero_in <= '0';
+    v_in    <= in_valid;
+    case state is
+      when PAD =>
+        ce_i    <= '1';
+        zero_in <= '1';
+        v_in    <= '1';
+      when DRAIN_S =>
+        ce_i    <= '1';
+        zero_in <= '1';
+        v_in    <= '0';
+      when others =>
+        null;
+    end case;
   end process comb;
 
+  n_nxt <= n_r + 1 when ce_i = '1' else n_r;
+  warm  <= '1' when wcnt = LAT else '0';
   ce  <= ce_i;
   n   <= n_r;
   pos <= n_r - to_unsigned(LAT mod NN, LOG2N);
@@ -1460,22 +1504,37 @@ begin
         state <= IDLE;
         n_r   <= (others => '0');
         dcnt  <= 0;
+        wcnt  <= 0;
       else
-        if ce_i = '1' then
-          n_r <= n_r + 1;
+        n_r <= n_nxt;
+        if ce_i = '1' and wcnt < LAT then
+          wcnt <= wcnt + 1;
         end if;
         case state is
           when IDLE =>
             if in_valid = '1' then
               if flush = '1' then
-                state <= DRAIN_S;
-                dcnt  <= 0;
+                dcnt <= 0;
+                if n_nxt = 0 then
+                  state <= DRAIN_S;
+                else
+                  state <= PAD;
+                end if;
               else
                 state <= RUN;
               end if;
             end if;
           when RUN =>
             if flush = '1' then
+              dcnt <= 0;
+              if n_nxt = 0 then
+                state <= DRAIN_S;
+              else
+                state <= PAD;
+              end if;
+            end if;
+          when PAD =>
+            if n_nxt = 0 then                   -- frame complete
               state <= DRAIN_S;
               dcnt  <= 0;
             end if;
@@ -1496,7 +1555,7 @@ end architecture rtl;
 
 ## `rtl/fft_r2sdf.vhd`
 
-117 lines, sha256(LF) 59fa31bd0a19
+121 lines, sha256(LF) f664acaa38dc
 
 ```vhdl
 -- fft_r2sdf.vhd - top level of the radix-2 DIF single-path delay feedback FFT core.
@@ -1510,8 +1569,10 @@ end architecture rtl;
 -- L = O_(LOG2N+1) = (N - 1) + 4 * LOG2N enabled clocks.
 -- out_valid is in_valid (not drain) delayed by L enabled clocks and is high for one
 -- clock per sample (held output cycles with ce = '0' are not valid), out_sof marks position 0.
--- Operation: stream samples with in_valid, pulse flush after the last frame, and keep the
--- clock running while the core drains (L clocks); see fft_ctrl.
+-- Operation: stream samples with in_valid, pulse flush after the last sample (or together with
+-- it), and keep the clock running while the core drains (L clocks, in_valid ignored); see
+-- fft_ctrl.  A flush in the middle of a frame zero-pads that frame to N samples (all N outputs
+-- valid).  A reset in the middle of a frame discards it (no output from it appears).
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -1554,7 +1615,7 @@ architecture rtl of fft_r2sdf is
 
   type sample_arr_t is array (0 to LOG2N) of signed(DATA_W - 1 downto 0);
 
-  signal ce, drain, v_in : std_logic;
+  signal ce, zero_in, v_in, warm : std_logic;
   signal n, pos          : unsigned(LOG2N - 1 downto 0);
   signal z_re, z_im      : sample_arr_t;                 -- z(0) = core input, z(s) = stage s output
   signal v_out           : std_logic_vector(0 downto 0);
@@ -1564,14 +1625,14 @@ begin
   ctrl : entity work.fft_ctrl
     generic map (LOG2N => LOG2N, LAT => LAT)
     port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
-              ce => ce, drain => drain, v_in => v_in, n => n, pos => pos);
+              ce => ce, zero_in => zero_in, v_in => v_in, warm => warm, n => n, pos => pos);
 
-  -- Q1.15 -> Q2.16 (one extra fraction bit); zeros while draining
+  -- Q1.15 -> Q2.16 (one extra fraction bit); zeros while padding / draining
   in_conv : process (all)
   begin
     z_re(0) <= shift_left(resize(in_re, DATA_W), 1);
     z_im(0) <= shift_left(resize(in_im, DATA_W), 1);
-    if drain = '1' then
+    if zero_in = '1' then
       z_re(0) <= (others => '0');
       z_im(0) <= (others => '0');
     end if;
@@ -1598,6 +1659,8 @@ begin
   -- The output registers hold their value while ce = '0'. out_valid is therefore
   -- qualified with 'fresh' (the last edge was enabled) so that every sample is flagged
   -- valid for exactly one clock, also across gaps in in_valid and the flush clock.
+  -- 'warm' masks valid bits that were still inside the (reset-less) valid delay line when
+  -- the core was reset in the middle of a frame.
   fresh_p : process (clk)
   begin
     if rising_edge(clk) then
@@ -1609,8 +1672,8 @@ begin
     end if;
   end process fresh_p;
 
-  out_valid <= v_out(0) and fresh;
-  out_sof   <= '1' when (v_out(0) and fresh) = '1' and pos = 0 else '0';
+  out_valid <= v_out(0) and fresh and warm;
+  out_sof   <= '1' when (v_out(0) and fresh and warm) = '1' and pos = 0 else '0';
   out_k     <= bitrev(pos);
   out_re    <= z_re(LOG2N);
   out_im    <= z_im(LOG2N);
@@ -1620,7 +1683,7 @@ end architecture rtl;
 
 ## `sim/run_sim.py`
 
-185 lines, sha256(LF) 995b5959ec52
+186 lines, sha256(LF) 0330d196b3d8
 
 ```python
 """
@@ -1663,8 +1726,9 @@ RTL_ORDER = [
     "bitrev_reorder.vhd",
 ]
 SIM_PKGS = ["sim_paths_pkg.vhd"]
-# testbenches that are run once per generic set (vectors exist for N = 8, 64, 256, 1024)
-SWEEPS = {"tb_fft": [{"LOG2N": 3}, {"LOG2N": 6}, {"LOG2N": 8}, {"LOG2N": 10}]}
+# testbenches that are run once per generic set (gen_vectors.py writes N = 8 .. 1024)
+SWEEPS = {"tb_fft": [{"LOG2N": m} for m in range(3, 11)]}   # N = 8 .. 1024, vectors for every N
+
 BAD = ("FAIL", "Error:", "ERROR:", "Failure", "failure)", "error)")
 
 
@@ -2300,21 +2364,31 @@ end architecture sim;
 
 ## `sim/tb_fft.vhd`
 
-234 lines, sha256(LF) e4e567bf25c9
+357 lines, sha256(LF) b86f347a0c0a
 
 ```vhdl
 -- tb_fft.vhd - self-checking test of the complete fft_r2sdf core against fft_bittrue().
 -- SIMULATION ONLY. Vectors: model/gen_vectors.py -> sim/vectors/N<n>/<case>_in.txt (Q1.15)
 -- and <case>_exp.txt (Q2.16, bit-reversed order, one line "re im" per output sample).
 --
--- For every case: stream the input with in_valid = 1, pulse flush one clock after the
--- last sample, then keep clocking until the drain is over. Every out_valid sample must
--- equal the expected value with 0 LSB difference, and out_k / out_sof must follow the
--- output position p = sample index mod N (out_k = bitrev(p), out_sof = (p = 0)).
--- Also checked: exactly as many outputs as inputs (a held output during the un-enabled
--- flush clock must not be flagged valid), and the measured latency L (enabled clocks from
--- the first accepted sample to the first out_valid, the flush clock is not enabled) equals (N - 1) + 4 * LOG2N.
--- Cases run back to back WITHOUT a reset in between, so the return to IDLE is tested too.
+-- Every run streams one case and then flushes. Every out_valid sample must equal the expected
+-- value with 0 LSB difference, out_k / out_sof must follow the output position
+-- p = sample index mod N (out_k = bitrev(p), out_sof = (p = 0)), and the number of outputs must
+-- equal the expected number (a held output or a phantom valid is an error).
+--
+-- Scenarios (all back to back WITHOUT a reset in between unless the scenario itself resets):
+--   1. all cases, in_valid high every clock, flush pulse one clock after the last sample
+--      (the first case also measures L: enabled clocks from the first sample to the first
+--       out_valid must equal (N - 1) + 4 * LOG2N; the flush clock is not enabled)
+--   2. all cases with pseudo-random gaps in in_valid (1..8 idle clocks, a long gap every 97th
+--      sample), junk on the data inputs while in_valid = 0
+--   3. flush together with the last sample; the same with gaps and a partial frame
+--   4. in_valid = 1 with junk data during the drain: must be ignored (documented behaviour)
+--   5. reset in the middle of a frame (after 1 sample, after N/2 + 1 samples) and in the middle
+--      of the drain, each followed by a clean run that must give the exact output, the exact
+--      count (no phantom valid from the aborted frame) and the exact latency L
+--   The case "partial" stops after 5N/8 samples of its second frame: flush must zero-pad it to
+--   the frame end, so all N outputs of that frame are valid and equal the FFT of the padded input.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -2331,12 +2405,14 @@ architecture sim of tb_fft is
   constant L_EXPECT   : positive := (N - 1) + 4 * LOG2N;
   constant CLK_PERIOD : time     := 10 ns;
   constant MAXS       : positive := 3 * 1024;
-  constant NCASES     : positive := 10;
+  constant NCASES     : positive := 11;
 
   type names_t is array (0 to NCASES - 1) of string(1 to 10);
   constant CASES : names_t := ("zeros     ", "dc        ", "impulse   ", "nyquist   ",
                                "tone_on   ", "tone_off  ", "white     ", "corners   ",
-                               "fmcw      ", "stream3   ");
+                               "fmcw      ", "stream3   ", "partial   ");
+
+  type mode_t is (M_PLAIN, M_FLUSH_WITH_LAST, M_DRAIN_JUNK);
 
   signal clk       : std_logic := '0';
   signal rst       : std_logic := '1';
@@ -2385,13 +2461,15 @@ begin
     variable l      : line;
     variable a, b   : integer;
     variable in_r, in_i, ex_r, ex_i : int_arr_t := (others => 0);
-    variable n_in, n_ex : natural;
-    variable errs, nchk, ncase_err : natural := 0;
-    variable cyc, oc     : natural;
-    variable p           : natural;
+    variable n_in, n_ex  : natural := 0;
+    variable errs, nchk, runs : natural := 0;
+    variable run_err     : natural;
+    variable oc, p       : natural;
     variable first_valid : integer;
+    variable en          : natural;      -- enabled clock edges so far in this run
     variable l_meas      : integer := -1;
-    variable en          : natural;      -- enabled clock edges so far in this case
+    variable lfsr        : unsigned(15 downto 0) := x"ACE1";
+    variable gaps        : natural;
 
     procedure load(name : string; is_exp : boolean) is
     begin
@@ -2417,12 +2495,25 @@ begin
       file_close(f);
     end procedure load;
 
-    -- one clock: inputs are already driven, wait for the edge, then check the outputs
+    -- one clock: inputs are already driven, wait for the edge, then let outputs settle
     procedure tick is
     begin
       wait until rising_edge(clk);
       wait for 1 ns;
     end procedure tick;
+
+    procedure step_lfsr is
+    begin
+      lfsr := (lfsr(0) xor lfsr(2) xor lfsr(3) xor lfsr(5)) & lfsr(15 downto 1);
+    end procedure step_lfsr;
+
+    -- junk on the data inputs (used whenever in_valid = 0 or must be ignored)
+    procedure drive_junk is
+    begin
+      step_lfsr;
+      in_re <= to_signed(to_integer(lfsr(15 downto 1)) - 16384, 16);
+      in_im <= to_signed(16383 - to_integer(lfsr(14 downto 0)), 16);
+    end procedure drive_junk;
 
     procedure check_outputs is
     begin
@@ -2432,8 +2523,10 @@ begin
         end if;
         if oc >= n_ex then
           errs := errs + 1;
-          ncase_err := ncase_err + 1;
-          report "extra output beyond " & integer'image(n_ex) & " samples" severity error;
+          run_err := run_err + 1;
+          if run_err <= 5 then
+            report "extra output beyond " & integer'image(n_ex) & " samples" severity error;
+          end if;
         else
           p := oc mod N;
           nchk := nchk + 1;
@@ -2441,8 +2534,8 @@ begin
              or out_k /= bitrev(to_unsigned(p, LOG2N))
              or out_sof /= sof_of(p) then
             errs := errs + 1;
-            ncase_err := ncase_err + 1;
-            if ncase_err <= 5 then
+            run_err := run_err + 1;
+            if run_err <= 5 then
               report "sample " & integer'image(oc) & ": got (" & integer'image(to_integer(out_re))
                    & "," & integer'image(to_integer(out_im)) & ") k=" & integer'image(to_integer(out_k))
                    & " sof=" & std_logic'image(out_sof) & "  expected (" & integer'image(ex_r(oc))
@@ -2454,9 +2547,130 @@ begin
         end if;
         oc := oc + 1;
       else
-        assert out_sof = '0' report "out_sof set while out_valid = 0" severity error;
+        if out_sof /= '0' then
+          errs := errs + 1;
+          run_err := run_err + 1;
+          report "out_sof set while out_valid = 0" severity error;
+        end if;
       end if;
     end procedure check_outputs;
+
+    procedure do_reset is
+    begin
+      in_valid <= '0';
+      flush    <= '0';
+      rst      <= '1';
+      tick;
+      tick;
+      rst      <= '0';
+      tick;
+    end procedure do_reset;
+
+    -- stream one case and flush.
+    --   stop_samples > 0 : stop streaming after that many samples and return (no flush, no checks)
+    --   stop_drain   > 0 : return after that many drain clocks (no final checks)
+    procedure run_case(name : string; mode : mode_t; gapped : boolean; measure : boolean;
+                       stop_samples : natural; stop_drain : natural) is
+      variable stopped : boolean := false;
+    begin
+      load(name, false);
+      load(name, true);
+      oc := 0;
+      en := 0;
+      first_valid := -1;
+      run_err := 0;
+
+      for t in 0 to n_in - 1 loop
+        exit when stopped;
+        if gapped then
+          step_lfsr;
+          gaps := 0;
+          if lfsr(1 downto 0) = "00" then
+            gaps := 1 + to_integer(lfsr(4 downto 2));
+          end if;
+          if t mod 97 = 96 then
+            gaps := 25;
+          end if;
+          for g in 1 to gaps loop
+            in_valid <= '0';
+            drive_junk;
+            tick;
+            check_outputs;
+          end loop;
+        end if;
+        in_valid <= '1';
+        in_re <= to_signed(in_r(t), 16);
+        in_im <= to_signed(in_i(t), 16);
+        if mode = M_FLUSH_WITH_LAST and t = n_in - 1 then
+          flush <= '1';
+        end if;
+        tick;
+        en := en + 1;
+        check_outputs;
+        flush <= '0';
+        if stop_samples > 0 and t + 1 = stop_samples then
+          stopped := true;
+        end if;
+      end loop;
+      if stopped then
+        in_valid <= '0';
+        return;
+      end if;
+
+      in_valid <= '0';
+      drive_junk;
+      if mode /= M_FLUSH_WITH_LAST then
+        if gapped then
+          for g in 1 to 3 loop
+            tick;
+            check_outputs;
+          end loop;
+        end if;
+        flush <= '1';                       -- flush clock: ce = 0, not an enabled clock
+        tick;
+        check_outputs;
+        flush <= '0';
+      end if;
+
+      -- zero padding (partial frame, up to N clocks) + drain (L clocks) + margin
+      for t in 1 to L_EXPECT + N + 8 loop
+        if mode = M_DRAIN_JUNK and t >= 3 and t <= 7 then
+          in_valid <= '1';                  -- must be ignored while the core drains
+          drive_junk;
+        else
+          in_valid <= '0';
+          drive_junk;
+        end if;
+        tick;
+        en := en + 1;
+        check_outputs;
+        if stop_drain > 0 and t = stop_drain then
+          in_valid <= '0';
+          return;
+        end if;
+      end loop;
+      in_valid <= '0';
+
+      if oc /= n_ex then
+        errs := errs + 1;
+        run_err := run_err + 1;
+        report name & ": got " & integer'image(oc) & " outputs, expected "
+             & integer'image(n_ex) severity error;
+      end if;
+      if measure then
+        l_meas := first_valid;
+        if first_valid /= L_EXPECT then
+          errs := errs + 1;
+          run_err := run_err + 1;
+          report name & ": measured latency L = " & integer'image(first_valid)
+               & ", expected " & integer'image(L_EXPECT) severity error;
+        end if;
+      end if;
+      runs := runs + 1;
+      if run_err > 0 then
+        report name & ": " & integer'image(run_err) & " errors in this run" severity error;
+      end if;
+    end procedure run_case;
   begin
     -- reset
     for i in 1 to 3 loop
@@ -2465,70 +2679,43 @@ begin
     rst <= '0';
     tick;
 
+    -- 1. plain streaming, latency measured on the first case
     for ci in 0 to NCASES - 1 loop
-      load(trim(CASES(ci)), false);
-      load(trim(CASES(ci)), true);
-      assert n_in = n_ex report "input/expected length mismatch in " & trim(CASES(ci))
-        severity failure;
-      cyc := 0;
-      en := 0;
-      oc := 0;
-      first_valid := -1;
-      ncase_err := 0;
-
-      -- stream the samples back to back
-      for t in 0 to n_in - 1 loop
-        in_valid <= '1';
-        in_re <= to_signed(in_r(t), 16);
-        in_im <= to_signed(in_i(t), 16);
-        tick;
-        en := en + 1;
-        check_outputs;
-        cyc := cyc + 1;
-      end loop;
-
-      -- flush pulse, then drain: L clocks plus margin, then a few idle clocks
-      -- in_valid = 0 but the data inputs carry junk: the core must force zeros itself
-      in_valid <= '0';
-      in_re <= to_signed(12345, 16);
-      in_im <= to_signed(-23456, 16);
-      flush <= '1';
-      tick;
-      check_outputs;
-      cyc := cyc + 1;
-      flush <= '0';
-      for t in 1 to L_EXPECT + 8 loop
-        tick;
-        en := en + 1;
-        check_outputs;
-        cyc := cyc + 1;
-      end loop;
-
-      if oc /= n_ex then
-        errs := errs + 1;
-        ncase_err := ncase_err + 1;
-        report CASES(ci) & ": got " & integer'image(oc) & " outputs, expected "
-             & integer'image(n_ex) severity error;
-      end if;
-      if ci = 0 then
-        -- first_valid = enabled edges completed when out_valid first rises (edge 0 = first sample)
-        l_meas := first_valid;
-        report "measured latency L = " & integer'image(l_meas) & " (expected "
-             & integer'image(L_EXPECT) & ")" severity note;
-        if l_meas /= L_EXPECT then
-          errs := errs + 1;
-          report "latency differs from (N-1) + 4*LOG2N" severity error;
-        end if;
-      end if;
-      report trim(CASES(ci)) & ": " & integer'image(ncase_err) & " mismatches" severity note;
+      run_case(trim(CASES(ci)), M_PLAIN, false, ci = 0, 0, 0);
     end loop;
 
+    -- 2. random gaps in in_valid
+    for ci in 0 to NCASES - 1 loop
+      run_case(trim(CASES(ci)), M_PLAIN, true, false, 0, 0);
+    end loop;
+
+    -- 3. flush together with the last sample
+    run_case("white",   M_FLUSH_WITH_LAST, false, false, 0, 0);
+    run_case("partial", M_FLUSH_WITH_LAST, true,  false, 0, 0);
+
+    -- 4. in_valid with junk during the drain is ignored
+    run_case("tone_off", M_DRAIN_JUNK, false, false, 0, 0);
+    run_case("fmcw",     M_DRAIN_JUNK, true,  false, 0, 0);
+
+    -- 5. reset in the middle of a frame / of the drain, then a clean run with exact L
+    run_case("tone_off", M_PLAIN, false, false, 1, 0);
+    do_reset;
+    run_case("white", M_PLAIN, false, true, 0, 0);
+
+    run_case("tone_off", M_PLAIN, false, false, N / 2 + 1, 0);
+    do_reset;
+    run_case("white", M_PLAIN, false, true, 0, 0);
+
+    run_case("tone_off", M_PLAIN, false, false, 0, L_EXPECT / 2);
+    do_reset;
+    run_case("white", M_PLAIN, false, true, 0, 0);
+
     if errs = 0 and nchk > 0 then
-      report "PASS: N = " & integer'image(N) & ", " & integer'image(NCASES) & " cases, "
+      report "PASS: N = " & integer'image(N) & ", " & integer'image(runs) & " runs, "
            & integer'image(nchk) & " samples checked, 0 LSB difference, L = "
            & integer'image(l_meas) severity note;
     else
-      report "FAIL: " & integer'image(errs) & " mismatches in " & integer'image(nchk)
+      report "FAIL: " & integer'image(errs) & " errors in " & integer'image(nchk)
            & " checked samples" severity failure;
     end if;
     all_done <= true;

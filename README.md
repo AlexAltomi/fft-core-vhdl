@@ -70,11 +70,14 @@ Precision against floating point is measured separately (SQNR), never by toleran
       difference vs the bit-true model (xsim)
 - [x] fft_ctrl + fft_r2sdf + tb_fft (week 4): xsim pass at N = 8, 64, 256, 1024 (10 cases each,
       0 LSB difference vs the bit-true model, measured L = 19, 87, 287, 1063 = (N-1) + 4*LOG2N)
-- [ ] regression, synthesis, trade-offs, report (weeks 5-8)
+- [x] robustness (week 5): tb_fft for N = 8..1024 (all 8 sizes), 29 runs each: random in_valid gaps with junk
+      inputs, back-to-back frames, flush mid-frame (zero-padded), in_valid during drain ignored, reset mid-frame
+      and during drain; 0 LSB difference (GHDL; xsim run_all to confirm)
+- [ ] synthesis, trade-offs, report (weeks 6-8)
 
 ## Git flow
 
-One short branch per week (`week4-fft`), merged into `main` with `git merge --no-ff`, tagged
+One short branch per week (`week5-robust`), merged into `main` with `git merge --no-ff`, tagged
 at each gate (`week3`, `week4`, ...). Run `python run_all.py` before every commit. Commits are
 authored by the owner only. After cloning, install the hook once:
 `copy scripts\commit-msg .git\hooks\commit-msg` (it strips AI attribution lines).
