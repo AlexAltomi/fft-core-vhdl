@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,6 +38,8 @@ RTL_ORDER = [
     "bitrev_reorder.vhd",
 ]
 SIM_PKGS = ["sim_paths_pkg.vhd"]
+# testbenches that are run once per generic set (vectors exist for N = 8, 64, 256, 1024)
+SWEEPS = {"tb_fft": [{"LOG2N": 3}, {"LOG2N": 6}, {"LOG2N": 8}, {"LOG2N": 10}]}
 BAD = ("FAIL", "Error:", "ERROR:", "Failure", "failure)", "error)")
 
 
@@ -62,30 +65,82 @@ def vivado_tool(name):
     sys.exit(f"{name} not found in {bin_dir} - set VIVADO_BIN to your Vivado bin folder")
 
 
+STEP_TIMEOUT = 600   # seconds per compile / elaborate / simulate step
+
+
 def run(cmd, cwd, log):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
-    out = (r.stdout or "") + (r.stderr or "")
+    """Run one step. stdin is closed (a .bat must never wait for a keypress), the log gets the
+    command line BEFORE the step starts, progress is printed, and a step that exceeds
+    STEP_TIMEOUT is killed together with its children (Vivado starts them through cmd)."""
+    if isinstance(cmd, str):                      # a ready-made Windows command line
+        name = Path(cmd.split('"')[1] if cmd.startswith('"') else cmd.split()[0]).stem
+        shown = cmd
+    else:
+        name = Path(str(cmd[0])).stem
+        shown = " ".join(map(str, cmd))
     with open(log, "a", encoding="utf-8") as fh:
-        fh.write(f"$ {' '.join(map(str, cmd))}\n{out}\n")
-    return r.returncode, out
+        fh.write(f"$ {shown}\n")
+    print(f"    {name} ...", end="", flush=True)
+    t0 = time.time()
+    proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    try:
+        out, _ = proc.communicate(timeout=STEP_TIMEOUT)
+        rc = proc.returncode
+        print(f" {time.time() - t0:.1f} s")
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            proc.kill()
+        out, _ = proc.communicate()
+        out = (out or "") + f"\nERROR: step timed out after {STEP_TIMEOUT} s and was killed\n"
+        rc = 124
+        print(f" TIMEOUT after {STEP_TIMEOUT} s (killed)")
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write(f"{out}\n")
+    return rc, out
 
 
-def sim_xsim(tb, files, d):
-    steps = [
-        [vivado_tool("xvhdl"), "--2008", *map(str, files)],
-        [vivado_tool("xelab"), "-debug", "off", "-s", f"{tb}_snap", f"work.{tb}"],
-        [vivado_tool("xsim"), f"{tb}_snap", "-R"],
-    ]
+def compile_chunks(files, d, limit=360):
+    """Paths relative to the build folder, split so that one xvhdl command line stays short.
+    Measured on the owner's PC (Vivado 2025.2): xvhdl.bat hangs forever when the command line
+    reaches about 600 characters (547 ok, 603 hangs) - loader.bat does not cope with it."""
+    rels = []
+    for f in files:
+        try:
+            rels.append(os.path.relpath(f, d))
+        except ValueError:                       # different drive: keep the absolute path
+            rels.append(str(f))
+    chunks, cur, n = [], [], 0
+    for r in rels:
+        if cur and n + len(r) + 1 > limit:
+            chunks.append(cur)
+            cur, n = [], 0
+        cur.append(r)
+        n += len(r) + 1
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def sim_xsim(tb, files, d, gen=None):
+    steps = [[vivado_tool("xvhdl"), "--2008", *c] for c in compile_chunks(files, d)]
+    # xelab.bat splits an unquoted K=V at the '=' (measured: LOG2N=3 arrives as "LOG2N 3"), so
+    # the elaboration command is passed as one string with every generic in double quotes.
+    elab = f'"{vivado_tool("xelab")}" -debug off -s {tb}_snap work.{tb}'
+    elab += "".join(f' -generic_top "{k}={v}"' for k, v in (gen or {}).items())
+    steps += [elab, [vivado_tool("xsim"), f"{tb}_snap", "-R"]]
     return run_steps(steps, d)
 
 
-def sim_ghdl(tb, files, d):
+def sim_ghdl(tb, files, d, gen=None):
     g = shutil.which("ghdl") or sys.exit("ghdl not found on PATH")
     common = ["--std=08", f"--workdir={d}"]
     steps = [
         [g, "-a", *common, *map(str, files)],
         [g, "-e", *common, tb],
-        [g, "-r", *common, tb],
+        [g, "-r", *common, tb] + [f"-g{k}={v}" for k, v in (gen or {}).items()],
     ]
     return run_steps(steps, d)
 
@@ -111,14 +166,17 @@ def main():
     tbs = a.tbs or sorted(p.stem for p in SIM.glob("tb_*.vhd"))
     results = []
     for tb in tbs:
-        d = BUILD / tb
-        d.mkdir(parents=True, exist_ok=True)
-        ok, out, log = (sim_ghdl if a.ghdl else sim_xsim)(tb, source_list(tb), d)
-        summary = [ln.strip() for ln in out.splitlines() if "PASS" in ln or "FAIL" in ln]
-        print(f"{'PASS' if ok else 'FAIL'}  {tb}  {summary[-1] if summary else ''}")
-        if not ok:
-            print(f"      log: {log}")
-        results.append(ok)
+        for gen in SWEEPS.get(tb, [None]):
+            tag = "_".join(f"{k}{v}" for k, v in gen.items()) if gen else ""
+            d = BUILD / (f"{tb}_{tag}" if tag else tb)
+            d.mkdir(parents=True, exist_ok=True)
+            ok, out, log = (sim_ghdl if a.ghdl else sim_xsim)(tb, source_list(tb), d, gen)
+            summary = [ln.strip() for ln in out.splitlines() if "PASS" in ln or "FAIL" in ln]
+            name = f"{tb}[{tag}]" if tag else tb
+            print(f"{'PASS' if ok else 'FAIL'}  {name}  {summary[-1] if summary else ''}")
+            if not ok:
+                print(f"      log: {log}")
+            results.append(ok)
     print(f"\n{sum(results)}/{len(results)} testbenches passed")
     sys.exit(0 if all(results) else 1)
 

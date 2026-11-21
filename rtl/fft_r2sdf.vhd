@@ -1,0 +1,117 @@
+-- fft_r2sdf.vhd - top level of the radix-2 DIF single-path delay feedback FFT core.
+--
+-- 1 complex sample per clock (clock enable = in_valid), frames of N = 2**LOG2N samples
+-- back to back, output X[k] / N in BIT-REVERSED order (out_k = k of the sample on
+-- out_re/out_im).  Input Q1.15 (16 bit), output Q2.16 (18 bit).
+--
+-- Stage s (1..LOG2N) has D = N / 2**s and latency D + 4 enabled clocks; its phase is
+-- c_s = (n - O_s) mod 2*D with O_1 = 0, O_(s+1) = O_s + D_s + 4.  Total latency
+-- L = O_(LOG2N+1) = (N - 1) + 4 * LOG2N enabled clocks.
+-- out_valid is in_valid (not drain) delayed by L enabled clocks and is high for one
+-- clock per sample (held output cycles with ce = '0' are not valid), out_sof marks position 0.
+-- Operation: stream samples with in_valid, pulse flush after the last frame, and keep the
+-- clock running while the core drains (L clocks); see fft_ctrl.
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.fft_pkg.all;
+
+entity fft_r2sdf is
+  generic (
+    LOG2N    : natural range 3 to 10 := 8;
+    RND_MODE : rnd_mode_t            := CONVERGENT
+  );
+  port (
+    clk       : in  std_logic;
+    rst       : in  std_logic;                          -- synchronous, active high
+    in_valid  : in  std_logic;
+    flush     : in  std_logic;                          -- pulse after the last sample
+    in_re     : in  signed(15 downto 0);
+    in_im     : in  signed(15 downto 0);
+    out_valid : out std_logic;
+    out_sof   : out std_logic;                          -- first sample of a frame
+    out_k     : out unsigned(LOG2N - 1 downto 0);       -- frequency bin of this sample
+    out_re    : out signed(17 downto 0);
+    out_im    : out signed(17 downto 0)
+  );
+end entity fft_r2sdf;
+
+architecture rtl of fft_r2sdf is
+  constant DATA_W : positive := 18;
+  constant NN     : positive := 2 ** LOG2N;
+  constant LAT    : positive := (NN - 1) + 4 * LOG2N;
+
+  -- offset of the input of stage s (1-based) relative to the global counter
+  function stage_offset(m : natural; s : natural) return natural is
+    variable o : natural := 0;
+  begin
+    for t in 1 to s - 1 loop
+      o := o + 2 ** (m - t) + 4;
+    end loop;
+    return o;
+  end function stage_offset;
+
+  type sample_arr_t is array (0 to LOG2N) of signed(DATA_W - 1 downto 0);
+
+  signal ce, drain, v_in : std_logic;
+  signal n, pos          : unsigned(LOG2N - 1 downto 0);
+  signal z_re, z_im      : sample_arr_t;                 -- z(0) = core input, z(s) = stage s output
+  signal v_out           : std_logic_vector(0 downto 0);
+  signal fresh           : std_logic := '0';             -- last clock edge was enabled
+begin
+
+  ctrl : entity work.fft_ctrl
+    generic map (LOG2N => LOG2N, LAT => LAT)
+    port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
+              ce => ce, drain => drain, v_in => v_in, n => n, pos => pos);
+
+  -- Q1.15 -> Q2.16 (one extra fraction bit); zeros while draining
+  in_conv : process (all)
+  begin
+    z_re(0) <= shift_left(resize(in_re, DATA_W), 1);
+    z_im(0) <= shift_left(resize(in_im, DATA_W), 1);
+    if drain = '1' then
+      z_re(0) <= (others => '0');
+      z_im(0) <= (others => '0');
+    end if;
+  end process in_conv;
+
+  stages : for s in 1 to LOG2N generate
+    constant LOG2D : natural  := LOG2N - s;
+    constant OFFS  : natural  := stage_offset(LOG2N, s);
+    signal c       : unsigned(LOG2D downto 0);
+  begin
+    c <= resize(n - to_unsigned(OFFS mod NN, LOG2N), LOG2D + 1);   -- low bits = mod 2*D
+
+    st : entity work.r2sdf_stage
+      generic map (LOG2D => LOG2D, DATA_W => DATA_W, TW_W => 18, RND_MODE => RND_MODE)
+      port map (clk => clk, ce => ce, c => c,
+                x_re => z_re(s - 1), x_im => z_im(s - 1),
+                z_re => z_re(s), z_im => z_im(s));
+  end generate stages;
+
+  vdl : entity work.delay_line
+    generic map (DEPTH => LAT, WIDTH => 1)
+    port map (clk => clk, ce => ce, d(0) => v_in, q => v_out);
+
+  -- The output registers hold their value while ce = '0'. out_valid is therefore
+  -- qualified with 'fresh' (the last edge was enabled) so that every sample is flagged
+  -- valid for exactly one clock, also across gaps in in_valid and the flush clock.
+  fresh_p : process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        fresh <= '0';
+      else
+        fresh <= ce;
+      end if;
+    end if;
+  end process fresh_p;
+
+  out_valid <= v_out(0) and fresh;
+  out_sof   <= '1' when (v_out(0) and fresh) = '1' and pos = 0 else '0';
+  out_k     <= bitrev(pos);
+  out_re    <= z_re(LOG2N);
+  out_im    <= z_im(LOG2N);
+
+end architecture rtl;
