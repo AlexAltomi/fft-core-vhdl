@@ -26,6 +26,8 @@ TAGS = {
     "c_tw16":       ("C", "twiddle 16 bit",                                   ("C", "TW_W", "16")),
     "d_3mult":      ("D", "3-multiplier complex multiply (bit-exact)",       ("G", "RND_MODE", "convergent")),
     "de_combo":     ("D+E", "3-multiplier + trivial stage D=2 (bit-exact)",   ("G", "RND_MODE", "convergent")),
+    "j0_physopt":   ("J0", "baseline + phys_opt_design (flow only, no RTL change)", ("G", "RND_MODE", "convergent")),
+    "i_xfft_pipe":  ("I", "Vivado FFT IP xfft 9.1, pipelined streaming, scaled, 16 in/18 tw (vendor, accuracy not measured)", ("I", "", "")),
     "b_dw14":       ("B", "datapath 14 bit",                                  ("B", "DATA_W", "14")),
     "b_dw16":       ("B", "datapath 16 bit",                                  ("B", "DATA_W", "16")),
     "b_dw20":       ("B", "datapath 20 bit",                                  ("B", "DATA_W", "20")),
@@ -56,7 +58,7 @@ def read_run(tag):
         srl=grab(u, r"\|\s+LUT as Shift Register\s+\|\s+(\d+)"),
         ff=grab(u, r"\| Slice Registers\s+\|\s+(\d+)"),
         dsp=grab(u, r"\| DSPs\s+\|\s+(\d+)"),
-        bram=grab(u, r"\| Block RAM Tile\s+\|\s+(\d+)"),
+        bram=grab(u, r"\| Block RAM Tile\s+\|\s+([\d.]+)"),
         wns=grab(t, r"WNS\(ns\)[^\n]*\n\s*-+[^\n]*\n\s*(-?\d+\.\d+)"),
     )
     row["fmax"] = f"{1000.0 / (CLK_NS - float(row['wns'])):.0f}" if row["wns"] else ""
@@ -74,8 +76,8 @@ def main():
         rows.append(dict(variant=var, tag=tag, description=desc, sqnr_db=s, dc_err_lsb=dc, **r))
     if not rows:
         sys.exit("no reports found under syn/reports")
-    order = {v: i for i, v in enumerate("ABCDEFGHIJ")}
-    rows.sort(key=lambda r: (order.get(r["variant"], 99), r["tag"]))
+    order = {v: i for i, v in enumerate(["A", "B", "C", "D", "E", "F", "G", "H", "I", "J0", "J"])}
+    rows.sort(key=lambda r: (order.get(r["variant"].split("+")[0], 99), "+" in r["variant"], r["tag"]))
 
     cols = ["variant", "tag", "description", "sqnr_db", "dc_err_lsb", "lut", "srl", "ff", "dsp", "bram", "wns", "fmax"]
     with open(os.path.join(RES, "tradeoff_table.csv"), "w", newline="") as f:

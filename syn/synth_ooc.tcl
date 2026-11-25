@@ -21,6 +21,7 @@ set tag [lindex $argv 0]
 if {$tag eq ""} { set tag baseline }
 # vivado.bat splits K=V at '=' into two arguments (K and V), so accept both forms.
 set gargs {}
+set phys_opt 0
 set rest [lrange $argv 1 end]
 for {set i 0} {$i < [llength $rest]} {incr i} {
   set g [lindex $rest $i]
@@ -28,6 +29,8 @@ for {set i 0} {$i < [llength $rest]} {incr i} {
     incr i
     set g ${g}=[lindex $rest $i]
   }
+  # PHYS_OPT=1 is a flow switch, not a generic: run phys_opt_design (fanout replication etc.)
+  if {[string match PHYS_OPT=* $g]} { set phys_opt [string range $g 9 end]; continue }
   lappend gargs -generic $g
 }
 puts "generics: $gargs"
@@ -61,7 +64,9 @@ report_utilization -file [file join $out post_synth_util.rpt]
 
 opt_design
 place_design
+if {$phys_opt} { phys_opt_design }
 route_design
+if {$phys_opt} { phys_opt_design }
 report_utilization              -file [file join $out post_route_util.rpt]
 report_utilization -hierarchical -file [file join $out post_route_util_hier.rpt]
 report_timing_summary           -file [file join $out post_route_timing.rpt]

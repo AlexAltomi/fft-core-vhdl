@@ -13,3 +13,5 @@ G,rnd_half_up,rounding half-up,66.78,2.42,1430,335,787,28,0,1.364,116
 G,rnd_truncate,rounding truncate,65.77,2.43,1433,355,709,28,0,0.849,109
 H,n1024,size N=1024,64.05,,3013,1272,952,36,0,1.309,115
 H,n64,size N=64,76.23,,858,101,622,20,0,1.556,118
+I,i_xfft_pipe,"Vivado FFT IP xfft 9.1, pipelined streaming, scaled, 16 in/18 tw (vendor, accuracy not measured)",,,1888,523,3079,12,0.5,5.695,232
+D+E,de_combo,3-multiplier + trivial stage D=2 (bit-exact),70.02,0.09,1735,358,831,18,0,1.074,112

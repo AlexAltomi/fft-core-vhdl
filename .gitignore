@@ -27,3 +27,7 @@ clockInfo.txt
 
 # Vivado checkpoints (large binaries, regenerate with synth_ooc.tcl)
 *.dcp
+
+# Vivado in-memory IP work files
+.srcs/
+syn/ip_work/
