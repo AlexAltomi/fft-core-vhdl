@@ -93,6 +93,12 @@ def gen_cmult(rng, count=10000, tw_f=16):
     return rows
 
 
+def align(q):
+    """Q1.IN_F integers -> Q2.F datapath: shift left, or one rounding when the datapath is narrower
+    (same as model format_input; the core does it with rnd_shift, convergent)."""
+    return q << (F - IN_F) if F >= IN_F else round_shift(q, IN_F - F)
+
+
 def quant_in(x):
     lim = 1 << IN_F
     qr = np.clip(np.round(x.real * lim), -lim, lim - 1).astype(np.int64)
@@ -160,7 +166,7 @@ def write_fft_case(d, name, x, N):
     exp = []
     for f in range(len(x) // N):
         sl = slice(f * N, (f + 1) * N)
-        yr, yi = fft_bittrue(qr[sl] << (F - IN_F), qi[sl] << (F - IN_F), TW_F=TW_F)
+        yr, yi = fft_bittrue(align(qr[sl]), align(qi[sl]), F=F, TW_F=TW_F)
         exp += [f"{a} {b}" for a, b in zip(yr, yi)]
     (d / f"{name}_in.txt").write_text("\n".join(f"{a} {b}" for a, b in zip(qr, qi)) + "\n", newline="\n")
     (d / f"{name}_exp.txt").write_text("\n".join(exp) + "\n", newline="\n")
@@ -178,26 +184,28 @@ def write_partial_case(d, N, seed):
     exp = []
     for f in range(2):
         sl = slice(f * N, (f + 1) * N)
-        yr, yi = fft_bittrue(zr[sl] << (F - IN_F), zi[sl] << (F - IN_F), TW_F=TW_F)
+        yr, yi = fft_bittrue(align(zr[sl]), align(zi[sl]), F=F, TW_F=TW_F)
         exp += [f"{a} {b}" for a, b in zip(yr, yi)]
     (d / "partial_in.txt").write_text("\n".join(f"{a} {b}" for a, b in zip(qr, qi)) + "\n", newline="\n")
     (d / "partial_exp.txt").write_text("\n".join(exp) + "\n", newline="\n")
 
 
 def main():
-    global VEC, TW_F
+    global VEC, TW_F, F
     ap = argparse.ArgumentParser()
     # first four keep the random stream (and therefore the vectors) of weeks 1-4 unchanged
     ap.add_argument("--n", type=int, nargs="+", default=[8, 64, 256, 1024, 16, 32, 128, 512])
     ap.add_argument("--seed", type=int, default=2026)
     # width study (sim/run_variant.py): own twiddle width, own output folders, FFT cases only
     ap.add_argument("--tw-w", type=int, default=18, help="twiddle width, format Q2.(TW_W-2)")
+    ap.add_argument("--data-w", type=int, default=18, help="datapath width, format Q2.(DATA_W-2) (variant B)")
     ap.add_argument("--vec-dir", default=str(VEC))
     ap.add_argument("--paths-out", default=str(ROOT / "sim" / "sim_paths_pkg.vhd"))
     ap.add_argument("--fft-only", action="store_true", help="skip the rnd_shift, cmult and stage vectors")
     a = ap.parse_args()
     VEC = Path(a.vec_dir).resolve()
     TW_F = a.tw_w - 2
+    F = a.data_w - 2
     rng = np.random.default_rng(a.seed)
     VEC.mkdir(parents=True, exist_ok=True)
     # Absolute vector path for the testbenches (works from xsim CLI and the Vivado GUI alike)

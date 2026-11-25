@@ -66,5 +66,13 @@ report_utilization              -file [file join $out post_route_util.rpt]
 report_utilization -hierarchical -file [file join $out post_route_util_hier.rpt]
 report_timing_summary           -file [file join $out post_route_timing.rpt]
 
+# DSP48E1 internal registers actually used (AREG/BREG/MREG/PREG): shows whether the input/product/output
+# registers sit inside the DSP or were left in fabric flip-flops.
+set fh [open [file join $out dsp_regs.txt] w]
+foreach c [get_cells -hier -filter {REF_NAME == DSP48E1}] {
+  puts $fh "[get_property AREG $c] [get_property BREG $c] [get_property MREG $c] [get_property PREG $c]"
+}
+close $fh
+
 set wns [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 puts "RESULT $tag on $part: WNS = $wns ns at $clk_ns ns period. Reports in $out"

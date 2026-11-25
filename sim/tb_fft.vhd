@@ -31,7 +31,8 @@ entity tb_fft is
   generic (
     LOG2N         : natural range 3 to 10 := 3;
     TRIVIAL_STAGE : natural range 0 to 1  := 0;    -- 1: stage with D = 2 without multiplier (variant E)
-    TW_W          : natural range 8 to 18 := 18    -- twiddle width (variant C); needs a twiddle_pkg of the same width
+    TW_W          : natural range 8 to 18 := 18;   -- twiddle width (variant C); needs a twiddle_pkg of the same width
+    DATA_W        : natural range 12 to 24 := 18   -- datapath / output width Q2.(DATA_W-2) (variant B)
   );
 end entity tb_fft;
 
@@ -58,8 +59,8 @@ architecture sim of tb_fft is
   signal out_valid : std_logic;
   signal out_sof   : std_logic;
   signal out_k     : unsigned(LOG2N - 1 downto 0);
-  signal out_re    : signed(17 downto 0);
-  signal out_im    : signed(17 downto 0);
+  signal out_re    : signed(DATA_W - 1 downto 0);
+  signal out_im    : signed(DATA_W - 1 downto 0);
   signal all_done  : boolean := false;
 
   function trim(s : string) return string is
@@ -83,7 +84,7 @@ begin
   clk <= not clk after CLK_PERIOD / 2 when not all_done else '0';
 
   dut : entity work.fft_r2sdf
-    generic map (LOG2N => LOG2N, TRIVIAL_STAGE => TRIVIAL_STAGE, TW_W => TW_W)
+    generic map (LOG2N => LOG2N, TRIVIAL_STAGE => TRIVIAL_STAGE, TW_W => TW_W, DATA_W => DATA_W)
     port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
               in_re => in_re, in_im => in_im,
               out_valid => out_valid, out_sof => out_sof, out_k => out_k,

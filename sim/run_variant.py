@@ -10,6 +10,7 @@ then runs tb_fft with generics LOG2N and TW_W. Pass = 0 LSB difference against t
 Usage (project root, venv active):
   python sim/run_variant.py                         widths 12 14 16 18, N = 8 and 256, xsim
   python sim/run_variant.py --tw-w 12 --n 8 --ghdl
+  python sim/run_variant.py --tw-w 18 --data-w 14 16 17 20 24 --n 8 256   (variant B)
 """
 import argparse
 import subprocess
@@ -25,17 +26,18 @@ import run_sim  # noqa: E402  (reuses RTL_ORDER, sim_xsim, sim_ghdl)
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tw-w", type=int, nargs="+", default=[12, 14, 16, 18])
+    ap.add_argument("--data-w", type=int, nargs="+", default=[18], help="datapath widths (variant B)")
     ap.add_argument("--n", type=int, nargs="+", default=[8, 256], help="FFT sizes")
     ap.add_argument("--ghdl", action="store_true")
     a = ap.parse_args()
     results = []
-    for w in a.tw_w:
-        d = run_sim.BUILD / f"var_tw{w}"
+    for w, dw in [(w, dw) for w in a.tw_w for dw in a.data_w]:
+        d = run_sim.BUILD / (f"var_tw{w}" if dw == 18 else f"var_tw{w}_dw{dw}")
         d.mkdir(parents=True, exist_ok=True)
         py = sys.executable
         subprocess.run([py, str(ROOT / "model" / "gen_twiddles.py"), "--tw-w", str(w),
                         "--out", str(d / "twiddle_pkg.vhd")], check=True, cwd=ROOT / "model")
-        subprocess.run([py, str(ROOT / "model" / "gen_vectors.py"), "--tw-w", str(w), "--fft-only",
+        subprocess.run([py, str(ROOT / "model" / "gen_vectors.py"), "--tw-w", str(w), "--data-w", str(dw), "--fft-only",
                         "--n", *map(str, a.n), "--vec-dir", str(d / "vectors"),
                         "--paths-out", str(d / "sim_paths_pkg.vhd")], check=True, cwd=ROOT / "model",
                        stdout=subprocess.DEVNULL)
@@ -44,13 +46,13 @@ def main():
         files = rtl + [d / "sim_paths_pkg.vhd", run_sim.SIM / "tb_fft.vhd"]
         for n in a.n:
             m = n.bit_length() - 1
-            gen = {"LOG2N": m, "TW_W": w}
+            gen = {"LOG2N": m, "TW_W": w, "DATA_W": dw}
             sub = d / f"N{n}"
             sub.mkdir(exist_ok=True)
             ok, out, log = (run_sim.sim_ghdl if a.ghdl else run_sim.sim_xsim)(
                 "tb_fft", files, sub, gen)
             summary = [ln.strip() for ln in out.splitlines() if "PASS" in ln or "FAIL" in ln]
-            print(f"{'PASS' if ok else 'FAIL'}  tb_fft[TW_W={w}, N={n}]  {summary[-1] if summary else ''}")
+            print(f"{'PASS' if ok else 'FAIL'}  tb_fft[TW_W={w}, DATA_W={dw}, N={n}]  {summary[-1] if summary else ''}")
             if not ok:
                 print(f"      log: {log}")
             results.append(ok)

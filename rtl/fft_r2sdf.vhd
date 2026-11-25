@@ -23,7 +23,8 @@ entity fft_r2sdf is
     LOG2N    : natural range 3 to 10 := 8;
     RND_MODE : rnd_mode_t            := CONVERGENT;
     TRIVIAL_STAGE : natural range 0 to 1 := 0;    -- 1: stage with D = 2 has no multiplier (variant E)
-    TW_W          : natural range 8 to 18 := 18   -- twiddle width Q2.(TW_W-2), must equal TW_W_GEN of twiddle_pkg (variant C)
+    TW_W          : natural range 8 to 18 := 18;  -- twiddle width Q2.(TW_W-2), must equal TW_W_GEN of twiddle_pkg (variant C)
+    DATA_W        : natural range 12 to 24 := 18  -- datapath/output width Q2.(DATA_W-2); DATA_W + 1 <= 25 (DSP48E1 A port) (variant B)
   );
   port (
     clk       : in  std_logic;
@@ -35,13 +36,12 @@ entity fft_r2sdf is
     out_valid : out std_logic;
     out_sof   : out std_logic;                          -- first sample of a frame
     out_k     : out unsigned(LOG2N - 1 downto 0);       -- frequency bin of this sample
-    out_re    : out signed(17 downto 0);
-    out_im    : out signed(17 downto 0)
+    out_re    : out signed(DATA_W - 1 downto 0);
+    out_im    : out signed(DATA_W - 1 downto 0)
   );
 end entity fft_r2sdf;
 
 architecture rtl of fft_r2sdf is
-  constant DATA_W : positive := 18;
   constant NN     : positive := 2 ** LOG2N;
   constant LAT    : positive := (NN - 1) + 4 * LOG2N;
 
@@ -72,8 +72,13 @@ begin
   -- Q1.15 -> Q2.16 (one extra fraction bit); zeros while padding / draining
   in_conv : process (all)
   begin
-    z_re(0) <= shift_left(resize(in_re, DATA_W), 1);
-    z_im(0) <= shift_left(resize(in_im, DATA_W), 1);
+    if DATA_W >= 17 then      -- Q1.15 -> Q2.(DATA_W-2): shift left by DATA_W - 17 (1 for the default 18 bit)
+      z_re(0) <= shift_left(resize(in_re, DATA_W), maximum(DATA_W - 17, 0));
+      z_im(0) <= shift_left(resize(in_im, DATA_W), maximum(DATA_W - 17, 0));
+    else                      -- narrower datapath: one rounding (variant B), same as model format_input
+      z_re(0) <= resize(rnd_shift(in_re, maximum(17 - DATA_W, 1), RND_MODE), DATA_W);
+      z_im(0) <= resize(rnd_shift(in_im, maximum(17 - DATA_W, 1), RND_MODE), DATA_W);
+    end if;
     if zero_in = '1' then
       z_re(0) <= (others => '0');
       z_im(0) <= (others => '0');

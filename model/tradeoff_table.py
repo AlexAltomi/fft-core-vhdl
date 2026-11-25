@@ -24,6 +24,10 @@ TAGS = {
     "c_tw12":       ("C", "twiddle 12 bit",                                   ("C", "TW_W", "12")),
     "c_tw14":       ("C", "twiddle 14 bit",                                   ("C", "TW_W", "14")),
     "c_tw16":       ("C", "twiddle 16 bit",                                   ("C", "TW_W", "16")),
+    "b_dw14":       ("B", "datapath 14 bit",                                  ("B", "DATA_W", "14")),
+    "b_dw16":       ("B", "datapath 16 bit",                                  ("B", "DATA_W", "16")),
+    "b_dw20":       ("B", "datapath 20 bit",                                  ("B", "DATA_W", "20")),
+    "b_dw24":       ("B", "datapath 24 bit",                                  ("B", "DATA_W", "24")),
 }
 
 
