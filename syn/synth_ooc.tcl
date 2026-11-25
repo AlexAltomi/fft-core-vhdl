@@ -65,6 +65,8 @@ route_design
 report_utilization              -file [file join $out post_route_util.rpt]
 report_utilization -hierarchical -file [file join $out post_route_util_hier.rpt]
 report_timing_summary           -file [file join $out post_route_timing.rpt]
+# routed design checkpoint: open it with  vivado <path>/post_route.dcp  (schematic, device view, timing paths)
+write_checkpoint -force [file join $out post_route.dcp]
 
 # DSP48E1 internal registers actually used (AREG/BREG/MREG/PREG): shows whether the input/product/output
 # registers sit inside the DSP or were left in fabric flip-flops.

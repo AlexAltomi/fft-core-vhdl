@@ -24,3 +24,6 @@ dfx_runtime.txt
 # Office lock files
 ~$*
 clockInfo.txt
+
+# Vivado checkpoints (large binaries, regenerate with synth_ooc.tcl)
+*.dcp

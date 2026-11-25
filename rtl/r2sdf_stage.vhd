@@ -35,6 +35,7 @@ entity r2sdf_stage is
     DATA_W   : positive   := 18;           -- sample width Q2.(DATA_W-2)
     TW_W     : positive   := 18;           -- twiddle width Q2.(TW_W-2)
     RND_MODE : rnd_mode_t := CONVERGENT;
+    THREE_MULT : boolean   := false;   -- variant D: 3-multiplier complex multiply
     TRIVIAL_TW : boolean  := false         -- LOG2D = 1 only: swap/negate instead of the multiplier
   );
   port (
@@ -119,7 +120,8 @@ begin
     end process tw;
 
     cm : entity work.cmult_round
-      generic map (DIN_W => DATA_W + 1, TW_W => TW_W, DOUT_W => DATA_W, RND_MODE => RND_MODE)
+      generic map (DIN_W => DATA_W + 1, TW_W => TW_W, DOUT_W => DATA_W, RND_MODE => RND_MODE,
+                   THREE_MULT => THREE_MULT)
       port map (clk => clk, ce => ce, y_re => y_re, y_im => y_im,
                 w_re => w_re, w_im => w_im, z_re => z_re, z_im => z_im);
   end generate with_mult;

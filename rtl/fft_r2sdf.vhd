@@ -22,6 +22,7 @@ entity fft_r2sdf is
   generic (
     LOG2N    : natural range 3 to 10 := 8;
     RND_MODE : rnd_mode_t            := CONVERGENT;
+    THREE_MULT    : natural range 0 to 1 := 0;    -- 1: 3-multiplier complex multiply in the stages (variant D)
     TRIVIAL_STAGE : natural range 0 to 1 := 0;    -- 1: stage with D = 2 has no multiplier (variant E)
     TW_W          : natural range 8 to 18 := 18;  -- twiddle width Q2.(TW_W-2), must equal TW_W_GEN of twiddle_pkg (variant C)
     DATA_W        : natural range 12 to 24 := 18  -- datapath/output width Q2.(DATA_W-2); DATA_W + 1 <= 25 (DSP48E1 A port) (variant B)
@@ -94,6 +95,7 @@ begin
 
     st : entity work.r2sdf_stage
       generic map (LOG2D => LOG2D, DATA_W => DATA_W, TW_W => TW_W, RND_MODE => RND_MODE,
+                   THREE_MULT => (THREE_MULT = 1),
                    TRIVIAL_TW => (TRIVIAL_STAGE = 1))
       port map (clk => clk, ce => ce, c => c,
                 x_re => z_re(s - 1), x_im => z_im(s - 1),

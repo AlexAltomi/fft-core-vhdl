@@ -7,6 +7,7 @@ B,b_dw24,datapath 24 bit,100.34,,1593,424,1517,28,0,1.912,124
 C,c_tw12,twiddle 12 bit,64.97,,1381,335,783,28,0,1.189,113
 C,c_tw14,twiddle 14 bit,68.91,,1419,335,784,28,0,1.573,119
 C,c_tw16,twiddle 16 bit,70.04,,1446,335,787,28,0,1.677,120
+D,d_3mult,3-multiplier complex multiply (bit-exact),70.02,0.09,1684,335,796,21,0,1.762,121
 E,varE,stage D=2 without multiplier (bit-exact),70.02,0.09,1539,358,826,24,0,1.813,122
 G,rnd_half_up,rounding half-up,66.78,2.42,1430,335,787,28,0,1.364,116
 G,rnd_truncate,rounding truncate,65.77,2.43,1433,355,709,28,0,0.849,109
