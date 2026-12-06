@@ -3,8 +3,6 @@
 Streaming radix-2 single-path delay feedback FFT, N = 256 by default (8 to 1024),
 16-bit Q1.15 input, 18-bit Q2.16 datapath, verified bit-exactly against a Python model.
 Target: xc7a100tcsg324-1 (Nexys 4 DDR part), simulation + synthesis only, no board.
-Full proposal: `doc/FFT_Proposal.docx`.
-Project notes: `doc/PROJECT_NOTEBOOK.md`; every source file verbatim: `doc/SOURCE_SNAPSHOT.md`.
 
 ## Layout
 
@@ -20,7 +18,7 @@ rtl/      synthesizable VHDL-2008 (fft_pkg, twiddle_pkg, ... fft_r2sdf)
 sim/      self-checking testbenches, run_sim.py, generated vectors
 syn/      synth_ooc.tcl (out-of-context synthesis + implementation, reports)
 vivado/   create_project.tcl (project is generated into vivado/fft_core/)
-doc/      proposal, plots, report
+doc/      plots, results, demo material
 run_all.py  regenerate everything + run all testbenches
 ```
 

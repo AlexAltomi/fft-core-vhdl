@@ -31,3 +31,9 @@ clockInfo.txt
 # Vivado in-memory IP work files
 .srcs/
 syn/ip_work/
+doc/make_snapshot.py
+
+# working notes (kept locally)
+doc/PROJECT_NOTEBOOK.md
+doc/SOURCE_SNAPSHOT.md
+doc/FFT_Proposal.docx
