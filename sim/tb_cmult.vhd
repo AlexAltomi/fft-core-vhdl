@@ -13,7 +13,10 @@ use work.fft_pkg.all;
 use work.sim_paths_pkg.all;
 
 entity tb_cmult is
-  generic (VEC_FILE : string := VEC_DIR & "/cmult.txt");
+  generic (
+    VEC_FILE   : string  := VEC_DIR & "/cmult.txt";
+    THREE_MULT : natural range 0 to 1 := 0    -- 1: Gauss 3-multiplier form (variant D), must give identical results
+  );
 end entity tb_cmult;
 
 architecture sim of tb_cmult is
@@ -46,7 +49,7 @@ begin
   duts : for m in 0 to 2 generate
     dut : entity work.cmult_round
       generic map (DIN_W => DIN_W, TW_W => TW_W, DOUT_W => DOUT_W,
-                   RND_MODE => rnd_mode_t'val(m))
+                   RND_MODE => rnd_mode_t'val(m), THREE_MULT => (THREE_MULT = 1))
       port map (clk => clk, ce => ce,
                 y_re => y_re, y_im => y_im, w_re => w_re, w_im => w_im,
                 z_re => z_re(m), z_im => z_im(m));

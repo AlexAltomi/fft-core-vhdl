@@ -17,7 +17,11 @@ use work.fft_pkg.all;
 use work.sim_paths_pkg.all;
 
 entity tb_stage is
-  generic (VEC_SUBDIR : string := VEC_DIR & "/stage/L");
+  generic (
+    VEC_SUBDIR : string  := VEC_DIR & "/stage/L";
+    THREE_MULT : boolean := false;    -- true: stages use the 3-multiplier complex multiply (variant D)
+    TRIVIAL    : boolean := false     -- true: stage with D = 2 uses swap/negate instead of the multiplier
+  );
 end entity tb_stage;
 
 architecture sim of tb_stage is
@@ -48,7 +52,8 @@ begin
   begin
 
     dut : entity work.r2sdf_stage
-      generic map (LOG2D => k, DATA_W => DATA_W, TW_W => 18, RND_MODE => CONVERGENT)
+      generic map (LOG2D => k, DATA_W => DATA_W, TW_W => 18, RND_MODE => CONVERGENT,
+                   TRIVIAL_TW => (TRIVIAL and k = 1), THREE_MULT => THREE_MULT)
       port map (clk => clk, ce => ce, c => c, x_re => x_re, x_im => x_im,
                 z_re => z_re, z_im => z_im);
 
