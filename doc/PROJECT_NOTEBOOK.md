@@ -628,7 +628,7 @@ Findings to act on in week 7 (not changed in the baseline, the design is fixed):
 
 ---
 
-## 12. Trade-off study (week 7; PLANNED)
+## 12. Trade-off study (week 7; MEASURED, results in 12.1)
 
 The question: how many dB of precision does each LUT or DSP buy? The counter-intuitive
 point to test: DSP48E1 is 25×18, so the datapath can grow from 18 to 24 bits (+36 dB)
@@ -645,9 +645,50 @@ with **zero** extra DSP slices; only LUTs and FFs grow.
 | G Rounding mode | convergent / half-up / truncate | 28 | SQNR, DC spur |
 | H FFT size | LOG2N = 6, 8, 10 | 20, 28, 36 | all columns; delay-line LUT growth |
 | I Vendor benchmark | Vivado FFT IP, same N, widths, pipelined streaming | as reported | LUT, FF, DSP, BRAM, Fmax, latency |
+| J Registered ce | `CE_REG = 1`: registered, replicated clock enable, latency L+1 (J0 = `phys_opt_design` alone as control) | 28 | WNS, FF, latency |
 
 Deliverable: one complete table plus a plot of SQNR vs (LUT + DSP), with each variant marked.
 SQNR comes from the Python sweep; LUT/FF/DSP/Fmax come from `syn/synth_ooc.tcl <tag> GENERIC=val`.
+
+### 12.1 Week 7 result (MEASURED)
+
+Part xc7z020clg400-1 (stand-in for xc7a100t), Vivado 2025.2 out-of-context, one run per row. Source: `doc/results/tradeoff_table.md`.
+
+| Var | Config | SQNR dB | DC err LSB | LUT | (SRL) | FF | DSP48E1 | BRAM | WNS ns | Fmax est MHz |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A | baseline: N=256, 18-bit data/twiddle, convergent | 70.02 | 0.09 | 1484 | 335 | 787 | 28 | 0 | 0.718 | 108 |
+| B | datapath 14 bit | 46.00 |  | 1249 | 267 | 627 | 28 | 0 | 1.774 | 122 |
+| B | datapath 16 bit | 58.04 |  | 1373 | 301 | 708 | 28 | 0 | 1.960 | 124 |
+| B | datapath 20 bit | 82.02 |  | 1596 | 369 | 873 | 28 | 0 | 2.220 | 129 |
+| B | datapath 24 bit | 100.34 |  | 1593 | 424 | 1517 | 28 | 0 | 1.912 | 124 |
+| C | twiddle 12 bit | 64.97 |  | 1381 | 335 | 783 | 28 | 0 | 1.189 | 113 |
+| C | twiddle 14 bit | 68.91 |  | 1419 | 335 | 784 | 28 | 0 | 1.573 | 119 |
+| C | twiddle 16 bit | 70.04 |  | 1446 | 335 | 787 | 28 | 0 | 1.677 | 120 |
+| D | 3-multiplier complex multiply (bit-exact) | 70.02 | 0.09 | 1684 | 335 | 796 | 21 | 0 | 1.762 | 121 |
+| D+E | 3-multiplier + trivial stage D=2 (bit-exact) | 70.02 | 0.09 | 1735 | 358 | 831 | 18 | 0 | 1.074 | 112 |
+| E | stage D=2 without multiplier (bit-exact) | 70.02 | 0.09 | 1539 | 358 | 826 | 24 | 0 | 1.813 | 122 |
+| G | rounding half-up | 66.78 | 2.42 | 1430 | 335 | 787 | 28 | 0 | 1.364 | 116 |
+| G | rounding truncate | 65.77 | 2.43 | 1433 | 355 | 709 | 28 | 0 | 0.849 | 109 |
+| H | size N=1024 | 64.05 |  | 3013 | 1272 | 952 | 36 | 0 | 1.309 | 115 |
+| H | size N=64 | 76.23 |  | 858 | 101 | 622 | 20 | 0 | 1.556 | 118 |
+| I | Vivado FFT IP xfft 9.1, pipelined streaming, scaled, 16 in/18 tw (vendor, accuracy not measured) |  |  | 1888 | 523 | 3079 | 12 | 0.5 | 5.695 | 232 |
+| J0 | baseline + phys_opt_design (flow only, no RTL change) | 70.02 | 0.09 | 1483 | 335 | 787 | 28 | 0 | 1.675 | 120 |
+| J | registered + replicated ce (latency L+1, bit-exact) | 70.02 | 0.09 | 1466 | 335 | 849 | 28 | 0 | 2.580 | 135 |
+| J+PO | registered ce + phys_opt_design | 70.02 | 0.09 | 1466 | 335 | 849 | 28 | 0 | 2.580 | 135 |
+| J+D+E | registered ce + 3-multiplier + trivial stage | 70.02 | 0.09 | 1733 | 358 | 895 | 18 | 0 | 1.818 | 122 |
+
+Part xc7z020clg400-1 (stand-in for xc7a100t), Vivado 2025.2 out-of-context, 10 ns clock, one place-and-route per row.
+SQNR: bit-true model, white input at -6 dBFS (see sqnr.csv). Fmax est = 1000/(10-WNS), reg-to-reg only.
+
+- **B datapath width:** about 6 dB SQNR per added bit; DSP48E1 stays at 28 up to 24 bits. The 24-bit row has 1517 FF against 873 at 20 bits with equal LUTs; in `post_route_util_hier.rpt` the growth is in the delay lines (stage 1: 139 FF against 48), not in the multipliers (48 against 40). Cause not identified.
+- **C twiddle width:** 16 bits give the same SQNR as 18 (70.04 against 70.02 dB) with 38 fewer LUTs; 12 and 14 bits lose 5 and 1 dB.
+- **D, E:** the 3-multiplier form (21 DSP) costs +200 LUT, the trivial stage D = 2 (24 DSP) costs +55 LUT; both bit-exact. D+E: 18 DSP.
+- **G rounding:** half-up and truncate cost 3.2 and 4.3 dB and leave about 2.4 LSB DC error (convergent: 0.09); area differs by about 50 LUT.
+- **I Vivado FFT IP (9.1):** 12 DSP, 1888 LUT, 3079 FF, 0.5 BRAM, WNS +5.695 ns (estimated Fmax 232 MHz); accuracy not measured, so only resources and timing are compared.
+- **J registered ce:** WNS +0.718 to +2.580 ns, FF +62, LUT -18, latency L+1, bit-exact (run_all 25/25 on xsim). `phys_opt_design` alone (J0) gives +1.675 ns, so J adds about 0.9 ns beyond the flow. With D+E the gain is +0.74 ns (1.074 to 1.818 ns). J with `phys_opt_design` (`j_ce_reg_po`) is identical (WNS +2.580 ns, 1466 LUT, 849 FF, same worst path): once `ce` is registered no high-fanout net is left for the physical optimiser to fix.
+- **Critical path:** baseline = `ctrl` FSM state, LUT2, `CE` of stage 8, 8.827 ns, 92 % routing, fanout about 1134. With J = replicated counter `registered.n_reg[2]_rep__0` to DSP input `A[20]` of stage 2, 6.796 ns, 7 logic levels (5 CARRY4), 73 % routing. [Likely] this is the per-stage phase arithmetic `n - O_s`; schematic not yet opened. Registering the per-stage phase is the next possible step (cost: one more clock of latency and a model change).
+- **fft_ctrl LUTs:** 568 (baseline), 592 (20-bit) and 489 (24-bit) although the controller does not depend on the datapath width, so the figure moves with cross-hierarchy attribution [Likely] and is not the cost of the FSM alone.
+- **Open:** all rows are on the stand-in part; J moves `in_valid -> ce` to the input pins, which out-of-context synthesis does not time.
 
 ---
 

@@ -75,7 +75,10 @@ Precision against floating point is measured separately (SQNR), never by toleran
       and during drain; 0 LSB difference (GHDL; xsim run_all to confirm)
 - [x] baseline synthesis (week 6), xc7z020 stand-in, 100 MHz: WNS +0.718 ns, 28 DSP48E1, 1484 LUT
       (335 as SRL), 787 FF, 0 BRAM (N = 1024: WNS +1.309 ns, 36 DSP48E1, 3013 LUT); critical path is the clock-enable fanout (`doc/results/synth_baseline.md`)
-- [ ] trade-offs, report (weeks 7-8)
+- [x] trade-off study (week 7), xc7z020 stand-in: variants A-J measured (`doc/results/tradeoff_table.md`,
+      `doc/plots/sqnr_vs_cost.png`); registered clock enable (J) raises WNS from +0.718 to +2.580 ns for +62 FF and
+      latency L+1; run_all 25/25 on xsim (2026-12-06)
+- [ ] report and presentation (week 8)
 
 ## Git flow
 

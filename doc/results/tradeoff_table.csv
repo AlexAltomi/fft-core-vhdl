@@ -17,4 +17,5 @@ H,n64,size N=64,76.23,,858,101,622,20,0,1.556,118
 I,i_xfft_pipe,"Vivado FFT IP xfft 9.1, pipelined streaming, scaled, 16 in/18 tw (vendor, accuracy not measured)",,,1888,523,3079,12,0.5,5.695,232
 J0,j0_physopt,"baseline + phys_opt_design (flow only, no RTL change)",70.02,0.09,1483,335,787,28,0,1.675,120
 J,j_ce_reg,"registered + replicated ce (latency L+1, bit-exact)",70.02,0.09,1466,335,849,28,0,2.580,135
+J+PO,j_ce_reg_po,registered ce + phys_opt_design,70.02,0.09,1466,335,849,28,0,2.580,135
 J+D+E,j_all,registered ce + 3-multiplier + trivial stage,70.02,0.09,1733,358,895,18,0,1.818,122

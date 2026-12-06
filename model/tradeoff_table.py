@@ -28,7 +28,7 @@ TAGS = {
     "de_combo":     ("D+E", "3-multiplier + trivial stage D=2 (bit-exact)",   ("G", "RND_MODE", "convergent")),
     "j0_physopt":   ("J0", "baseline + phys_opt_design (flow only, no RTL change)", ("G", "RND_MODE", "convergent")),
     "j_ce_reg":     ("J", "registered + replicated ce (latency L+1, bit-exact)", ("G", "RND_MODE", "convergent")),
-    "j_ce_reg_po":  ("J", "registered ce + phys_opt_design", ("G", "RND_MODE", "convergent")),
+    "j_ce_reg_po":  ("J+PO", "registered ce + phys_opt_design", ("G", "RND_MODE", "convergent")),
     "j_all":        ("J+D+E", "registered ce + 3-multiplier + trivial stage", ("G", "RND_MODE", "convergent")),
     "i_xfft_pipe":  ("I", "Vivado FFT IP xfft 9.1, pipelined streaming, scaled, 16 in/18 tw (vendor, accuracy not measured)", ("I", "", "")),
     "b_dw14":       ("B", "datapath 14 bit",                                  ("B", "DATA_W", "14")),
