@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wave_config>
+   <wave_state>
+   </wave_state>
+   <db_ref_list>
+      <db_ref path="tb_fft_behav.wdb" id="1">
+         <top_modules>
+            <top_module name="fft_pkg" />
+            <top_module name="sim_paths_pkg" />
+            <top_module name="tb_fft" />
+            <top_module name="twiddle_pkg" />
+         </top_modules>
+      </db_ref>
+   </db_ref_list>
+   <zoom_setting>
+      <ZoomStartTime time="0.000000 us"></ZoomStartTime>
+      <ZoomEndTime time="15.566001 us"></ZoomEndTime>
+      <Cursor1Time time="15.566000 us"></Cursor1Time>
+   </zoom_setting>
+   <column_width_setting>
+      <NameColumnWidth column_width="206"></NameColumnWidth>
+      <ValueColumnWidth column_width="204"></ValueColumnWidth>
+   </column_width_setting>
+   <WVObjectSize size="24" />
+   <wvobject fp_name="/tb_fft/clk" type="logic">
+      <obj_property name="ElementShortName">clk</obj_property>
+      <obj_property name="ObjectShortName">clk</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/rst" type="logic">
+      <obj_property name="ElementShortName">rst</obj_property>
+      <obj_property name="ObjectShortName">rst</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/in_valid" type="logic">
+      <obj_property name="ElementShortName">in_valid</obj_property>
+      <obj_property name="ObjectShortName">in_valid</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/flush" type="logic">
+      <obj_property name="ElementShortName">flush</obj_property>
+      <obj_property name="ObjectShortName">flush</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/in_re" type="array">
+      <obj_property name="ElementShortName">in_re[15:0]</obj_property>
+      <obj_property name="ObjectShortName">in_re[15:0]</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/in_im" type="array">
+      <obj_property name="ElementShortName">in_im[15:0]</obj_property>
+      <obj_property name="ObjectShortName">in_im[15:0]</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/out_valid" type="logic">
+      <obj_property name="ElementShortName">out_valid</obj_property>
+      <obj_property name="ObjectShortName">out_valid</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/out_sof" type="logic">
+      <obj_property name="ElementShortName">out_sof</obj_property>
+      <obj_property name="ObjectShortName">out_sof</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/out_k" type="array">
+      <obj_property name="ElementShortName">out_k[2:0]</obj_property>
+      <obj_property name="ObjectShortName">out_k[2:0]</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/out_re" type="array">
+      <obj_property name="ElementShortName">out_re[17:0]</obj_property>
+      <obj_property name="ObjectShortName">out_re[17:0]</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/out_im" type="array">
+      <obj_property name="ElementShortName">out_im[17:0]</obj_property>
+      <obj_property name="ObjectShortName">out_im[17:0]</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/all_done" type="other">
+      <obj_property name="ElementShortName">all_done</obj_property>
+      <obj_property name="ObjectShortName">all_done</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/LOG2N" type="other">
+      <obj_property name="ElementShortName">LOG2N</obj_property>
+      <obj_property name="ObjectShortName">LOG2N</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/CE_REG" type="other">
+      <obj_property name="ElementShortName">CE_REG</obj_property>
+      <obj_property name="ObjectShortName">CE_REG</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/THREE_MULT" type="other">
+      <obj_property name="ElementShortName">THREE_MULT</obj_property>
+      <obj_property name="ObjectShortName">THREE_MULT</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/TRIVIAL_STAGE" type="other">
+      <obj_property name="ElementShortName">TRIVIAL_STAGE</obj_property>
+      <obj_property name="ObjectShortName">TRIVIAL_STAGE</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/TW_W" type="other">
+      <obj_property name="ElementShortName">TW_W</obj_property>
+      <obj_property name="ObjectShortName">TW_W</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/DATA_W" type="other">
+      <obj_property name="ElementShortName">DATA_W</obj_property>
+      <obj_property name="ObjectShortName">DATA_W</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/N" type="other">
+      <obj_property name="ElementShortName">N</obj_property>
+      <obj_property name="ObjectShortName">N</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/L_EXPECT" type="other">
+      <obj_property name="ElementShortName">L_EXPECT</obj_property>
+      <obj_property name="ObjectShortName">L_EXPECT</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/CLK_PERIOD" type="other">
+      <obj_property name="ElementShortName">CLK_PERIOD</obj_property>
+      <obj_property name="ObjectShortName">CLK_PERIOD</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/MAXS" type="other">
+      <obj_property name="ElementShortName">MAXS</obj_property>
+      <obj_property name="ObjectShortName">MAXS</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/NCASES" type="other">
+      <obj_property name="ElementShortName">NCASES</obj_property>
+      <obj_property name="ObjectShortName">NCASES</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_fft/CASES" type="array">
+      <obj_property name="ElementShortName">CASES[0:10][1:10]</obj_property>
+      <obj_property name="ObjectShortName">CASES[0:10][1:10]</obj_property>
+   </wvobject>
+</wave_config>
