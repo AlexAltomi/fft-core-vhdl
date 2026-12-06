@@ -30,6 +30,7 @@ use work.sim_paths_pkg.all;
 entity tb_fft is
   generic (
     LOG2N         : natural range 3 to 10 := 3;
+    CE_REG        : natural range 0 to 1  := 0;    -- 1: registered, replicated clock enable, latency + 1 (variant J)
     THREE_MULT    : natural range 0 to 1  := 0;    -- 1: 3-multiplier complex multiply in every stage (variant D)
     TRIVIAL_STAGE : natural range 0 to 1  := 0;    -- 1: stage with D = 2 without multiplier (variant E)
     TW_W          : natural range 8 to 18 := 18;   -- twiddle width (variant C); needs a twiddle_pkg of the same width
@@ -39,7 +40,7 @@ end entity tb_fft;
 
 architecture sim of tb_fft is
   constant N          : positive := 2 ** LOG2N;
-  constant L_EXPECT   : positive := (N - 1) + 4 * LOG2N;
+  constant L_EXPECT   : positive := (N - 1) + 4 * LOG2N + CE_REG;   -- CE_REG adds one input/control register stage
   constant CLK_PERIOD : time     := 10 ns;
   constant MAXS       : positive := 3 * 1024;
   constant NCASES     : positive := 11;
@@ -85,7 +86,7 @@ begin
   clk <= not clk after CLK_PERIOD / 2 when not all_done else '0';
 
   dut : entity work.fft_r2sdf
-    generic map (LOG2N => LOG2N, TRIVIAL_STAGE => TRIVIAL_STAGE, THREE_MULT => THREE_MULT, TW_W => TW_W, DATA_W => DATA_W)
+    generic map (LOG2N => LOG2N, TRIVIAL_STAGE => TRIVIAL_STAGE, THREE_MULT => THREE_MULT, CE_REG => CE_REG, TW_W => TW_W, DATA_W => DATA_W)
     port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
               in_re => in_re, in_im => in_im,
               out_valid => out_valid, out_sof => out_sof, out_k => out_k,

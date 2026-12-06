@@ -41,8 +41,10 @@ SIM_PKGS = ["sim_paths_pkg.vhd"]
 # testbenches that are run once per generic set (gen_vectors.py writes N = 8 .. 1024)
 SWEEPS = {
     "tb_fft": [{"LOG2N": m} for m in range(3, 11)]                        # N = 8 .. 1024, vectors for every N
-              + [{"LOG2N": m, "TRIVIAL_STAGE": 1} for m in (3, 8, 10)]
-              + [{"LOG2N": m, "THREE_MULT": 1} for m in (3, 8, 10)],   # variants E (trivial stage D=2) and D (3 multipliers)
+              + [{"LOG2N": m, "TRIVIAL_STAGE": 1} for m in (3, 8, 10)]               # variant E: stage D = 2 without multiplier
+              + [{"LOG2N": m, "THREE_MULT": 1} for m in (3, 8, 10)]                 # variant D: 3 multipliers
+              + [{"LOG2N": m, "CE_REG": 1} for m in (3, 8, 10)]               # variant J: registered ce, L + 1
+              + [{"LOG2N": 8, "CE_REG": 1, "THREE_MULT": 1, "TRIVIAL_STAGE": 1}],   # J + D + E together
     "tb_stage": [{"TRIVIAL": "false"}, {"TRIVIAL": "true"}, {"THREE_MULT": "true"}],
     "tb_cmult": [{}, {"THREE_MULT": 1}],               # variant D: Gauss form is integer-identical
 }
