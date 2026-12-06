@@ -1,6 +1,6 @@
 # FFT core: source snapshot
 
-Generated 2026-11-21 by `doc/make_snapshot.py`. Every file below is
+Generated 2026-12-06 by `doc/make_snapshot.py`. Every file below is
 verbatim. Recreate a file by copying the block content to the path in its heading.
 Then run `python run_all.py` to regenerate twiddles and vectors and run all testbenches.
 
@@ -48,7 +48,7 @@ Then run `python run_all.py` to regenerate twiddles and vectors and run all test
 
 ## `CLAUDE.md`
 
-88 lines, sha256(LF) 032bb7a2df95
+88 lines, sha256(LF) 429c0233a2bf
 
 ```markdown
 # CLAUDE.md - FFT core project
@@ -132,7 +132,7 @@ backed by stream_check.py and experiments.py.
 3. r2sdf_stage + tb_stage against fft_bittrue(trace=...) per-stage outputs (DONE in xsim).
 4. fft_ctrl + fft_r2sdf + tb_fft over sim/vectors/N*/ cases: 0 mismatches; measure L (DONE in xsim, N=8/64/256/1024, L = (N-1)+4*LOG2N).
 5. Robustness (in_valid gaps, back-to-back, flush, reset mid-frame), run_all green for N 8..1024 (DONE in GHDL, 8 sizes x 29 runs; xsim pending).
-6. synth_ooc.tcl baseline: WNS >= 0 at 100 MHz, 28 DSP48E1, SRL32 delay lines.
+6. synth_ooc.tcl baseline: WNS >= 0 at 100 MHz, 28 DSP48E1, SRL32 delay lines (DONE on xc7z020: WNS +0.718 ns, 28 DSP, 1484 LUT, 787 FF, 0 BRAM; critical path = ce fanout 1134, see doc/results/synth_baseline.md).
 7. Trade-off variants A-I (see proposal). 8. Report + presentation.
 
 ## Git rules
@@ -143,7 +143,7 @@ backed by stream_check.py and experiments.py.
 
 ## `README.md`
 
-84 lines, sha256(LF) 19ee14fbce69
+89 lines, sha256(LF) fc8781fc7c1e
 
 ````markdown
 # Fixed-point R2SDF FFT core in VHDL
@@ -151,7 +151,7 @@ backed by stream_check.py and experiments.py.
 Streaming radix-2 single-path delay feedback FFT, N = 256 by default (8 to 1024),
 16-bit Q1.15 input, 18-bit Q2.16 datapath, verified bit-exactly against a Python model.
 Target: xc7a100tcsg324-1 (Nexys 4 DDR part), simulation + synthesis only, no board.
-Full proposal: `doc/FFT_Proposal.docx` (add the file from the proposal doc).
+Full proposal: `doc/FFT_Proposal.docx`.
 Project notes: `doc/PROJECT_NOTEBOOK.md`; every source file verbatim: `doc/SOURCE_SNAPSHOT.md`.
 
 ## Layout
@@ -175,7 +175,7 @@ run_all.py  regenerate everything + run all testbenches
 ## Setup (once)
 
 ```bat
-cd D:\UNI\YEAR_4\SEM1\VHDL\project
+cd D:\UNI\YEAR_4\SEM1\VHDL\fft-core-vhdl
 python -m venv .venv
 .venv\Scripts\activate
 python -m pip install -r requirements.txt
@@ -220,8 +220,13 @@ Precision against floating point is measured separately (SQNR), never by toleran
       0 LSB difference vs the bit-true model, measured L = 19, 87, 287, 1063 = (N-1) + 4*LOG2N)
 - [x] robustness (week 5): tb_fft for N = 8..1024 (all 8 sizes), 29 runs each: random in_valid gaps with junk
       inputs, back-to-back frames, flush mid-frame (zero-padded), in_valid during drain ignored, reset mid-frame
-      and during drain; 0 LSB difference (GHDL; xsim run_all to confirm)
-- [ ] synthesis, trade-offs, report (weeks 6-8)
+      and during drain; 0 LSB difference (GHDL and xsim; run_all 25/25 on xsim, 2026-12-06)
+- [x] baseline synthesis (week 6), xc7z020 stand-in, 100 MHz: WNS +0.718 ns, 28 DSP48E1, 1484 LUT
+      (335 as SRL), 787 FF, 0 BRAM (N = 1024: WNS +1.309 ns, 36 DSP48E1, 3013 LUT); critical path is the clock-enable fanout (`doc/results/synth_baseline.md`)
+- [x] trade-off study (week 7), xc7z020 stand-in: variants A-J measured (`doc/results/tradeoff_table.md`,
+      `doc/plots/sqnr_vs_cost.png`); registered clock enable (J) raises WNS from +0.718 to +2.580 ns for +62 FF and
+      latency L+1; run_all 25/25 on xsim (2026-12-06)
+- [ ] report and presentation (week 8)
 
 ## Git flow
 
@@ -243,7 +248,7 @@ matplotlib>=3.8
 
 ## `.gitignore`
 
-25 lines, sha256(LF) e7a9417daf8b
+33 lines, sha256(LF) 64b62abe5669
 
 ```
 # Python
@@ -271,6 +276,14 @@ dfx_runtime.txt
 
 # Office lock files
 ~$*
+clockInfo.txt
+
+# Vivado checkpoints (large binaries, regenerate with synth_ooc.tcl)
+*.dcp
+
+# Vivado in-memory IP work files
+.srcs/
+syn/ip_work/
 ```
 
 ## `run_all.py`
@@ -514,7 +527,7 @@ if __name__ == "__main__":
 
 ## `model/gen_vectors.py`
 
-219 lines, sha256(LF) 03f940dbf56b
+237 lines, sha256(LF) 767899eb2000
 
 ```python
 """
@@ -547,6 +560,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VEC = ROOT / "sim" / "vectors"
 MODES = ["convergent", "half_up", "truncate"]
 IN_F, F = 15, 16
+TW_F = 16        # twiddle fraction bits (TW_W - 2); --tw-w changes it for the width study
 
 
 def hex40(v):
@@ -609,6 +623,12 @@ def gen_cmult(rng, count=10000, tw_f=16):
             idx = int(rng.integers(0, len(wr_t)))
             add(yr, yi, int(wr_t[idx]), int(wi_t[idx]))
     return rows
+
+
+def align(q):
+    """Q1.IN_F integers -> Q2.F datapath: shift left, or one rounding when the datapath is narrower
+    (same as model format_input; the core does it with rnd_shift, convergent)."""
+    return q << (F - IN_F) if F >= IN_F else round_shift(q, IN_F - F)
 
 
 def quant_in(x):
@@ -678,7 +698,7 @@ def write_fft_case(d, name, x, N):
     exp = []
     for f in range(len(x) // N):
         sl = slice(f * N, (f + 1) * N)
-        yr, yi = fft_bittrue(qr[sl] << (F - IN_F), qi[sl] << (F - IN_F))
+        yr, yi = fft_bittrue(align(qr[sl]), align(qi[sl]), F=F, TW_F=TW_F)
         exp += [f"{a} {b}" for a, b in zip(yr, yi)]
     (d / f"{name}_in.txt").write_text("\n".join(f"{a} {b}" for a, b in zip(qr, qi)) + "\n", newline="\n")
     (d / f"{name}_exp.txt").write_text("\n".join(exp) + "\n", newline="\n")
@@ -696,34 +716,45 @@ def write_partial_case(d, N, seed):
     exp = []
     for f in range(2):
         sl = slice(f * N, (f + 1) * N)
-        yr, yi = fft_bittrue(zr[sl] << (F - IN_F), zi[sl] << (F - IN_F))
+        yr, yi = fft_bittrue(align(zr[sl]), align(zi[sl]), F=F, TW_F=TW_F)
         exp += [f"{a} {b}" for a, b in zip(yr, yi)]
     (d / "partial_in.txt").write_text("\n".join(f"{a} {b}" for a, b in zip(qr, qi)) + "\n", newline="\n")
     (d / "partial_exp.txt").write_text("\n".join(exp) + "\n", newline="\n")
 
 
 def main():
+    global VEC, TW_F, F
     ap = argparse.ArgumentParser()
     # first four keep the random stream (and therefore the vectors) of weeks 1-4 unchanged
     ap.add_argument("--n", type=int, nargs="+", default=[8, 64, 256, 1024, 16, 32, 128, 512])
     ap.add_argument("--seed", type=int, default=2026)
+    # width study (sim/run_variant.py): own twiddle width, own output folders, FFT cases only
+    ap.add_argument("--tw-w", type=int, default=18, help="twiddle width, format Q2.(TW_W-2)")
+    ap.add_argument("--data-w", type=int, default=18, help="datapath width, format Q2.(DATA_W-2) (variant B)")
+    ap.add_argument("--vec-dir", default=str(VEC))
+    ap.add_argument("--paths-out", default=str(ROOT / "sim" / "sim_paths_pkg.vhd"))
+    ap.add_argument("--fft-only", action="store_true", help="skip the rnd_shift, cmult and stage vectors")
     a = ap.parse_args()
+    VEC = Path(a.vec_dir).resolve()
+    TW_F = a.tw_w - 2
+    F = a.data_w - 2
     rng = np.random.default_rng(a.seed)
     VEC.mkdir(parents=True, exist_ok=True)
     # Absolute vector path for the testbenches (works from xsim CLI and the Vivado GUI alike)
-    (ROOT / "sim" / "sim_paths_pkg.vhd").write_text(
+    Path(a.paths_out).write_text(
         "-- sim_paths_pkg.vhd - GENERATED by model/gen_vectors.py. DO NOT EDIT. Machine-specific.\n"
         "package sim_paths_pkg is\n"
         f"  constant VEC_DIR : string := \"{VEC.as_posix()}\";\n"
         "end package sim_paths_pkg;\n", newline="\n")
-    rs = gen_rnd_shift(rng)
-    (VEC / "rnd_shift.txt").write_text("\n".join(rs) + "\n", newline="\n")
-    print(f"rnd_shift.txt: {len(rs)} vectors")
-    cm = gen_cmult(rng)
-    (VEC / "cmult.txt").write_text("\n".join(cm) + "\n", newline="\n")
-    print(f"cmult.txt: {len(cm)} vectors")
-    M, cnt = gen_stage_vectors(a.seed + 1)
-    print(f"stage/L0..L{M - 1}.txt: {cnt} samples each")
+    if not a.fft_only:
+        rs = gen_rnd_shift(rng)
+        (VEC / "rnd_shift.txt").write_text("\n".join(rs) + "\n", newline="\n")
+        print(f"rnd_shift.txt: {len(rs)} vectors")
+        cm = gen_cmult(rng)
+        (VEC / "cmult.txt").write_text("\n".join(cm) + "\n", newline="\n")
+        print(f"cmult.txt: {len(cm)} vectors")
+        M, cnt = gen_stage_vectors(a.seed + 1)
+        print(f"stage/L0..L{M - 1}.txt: {cnt} samples each")
     for N in a.n:
         d = VEC / f"N{N}"
         d.mkdir(exist_ok=True)
@@ -1155,7 +1186,7 @@ end architecture rtl;
 
 ## `rtl/cmult_round.vhd`
 
-86 lines, sha256(LF) 7000cf715d75
+150 lines, sha256(LF) 10687f858b3f
 
 ```vhdl
 -- cmult_round.vhd - pipelined complex multiplier with /2 scaling and one rounding.
@@ -1167,6 +1198,11 @@ end architecture rtl;
 -- one DSP48E1 (25 x 18 multiplier): register 1 = A/B input registers, register 2 = M
 -- (multiplier) register, register 3 = P register after the post-adder, register 4 =
 -- rounding in fabric. Latency = CM_LAT = 4 enabled clocks; ce freezes every register.
+-- THREE_MULT (variant D): Gauss form, 3 real products instead of 4 (3 DSP48E1 instead of 4).
+--   k1 = (a + b) * c,  k2 = a * (d - c),  k3 = b * (c + d)   with y = a + jb, w = c + jd
+--   re = k1 - k3 = a*c - b*d,  im = k1 + k2 = a*d + b*c      (the same integers as the 4-product form,
+--   so the result is bit-identical). a + b is added in fabric before register 1; d - c and c + d fit
+--   TW_W bits because |w| <= 1 and the Q2 format reaches +-2. Same latency, 4 enabled clocks.
 -- No reset: the DSP registers do not need one, and garbage in the first frame is
 -- flagged not valid by the top level. Initial values only keep simulation clean.
 library ieee;
@@ -1179,7 +1215,8 @@ entity cmult_round is
     DIN_W    : positive   := 19;          -- y width, Q3.(DIN_W-3)
     TW_W     : positive   := 18;          -- w width, Q2.(TW_W-2)
     DOUT_W   : positive   := 18;          -- z width, Q2.(DOUT_W-2)
-    RND_MODE : rnd_mode_t := CONVERGENT
+    RND_MODE : rnd_mode_t := CONVERGENT;
+    THREE_MULT : boolean  := false        -- variant D: 3 real multipliers (Gauss) instead of 4
   );
   port (
     clk  : in  std_logic;
@@ -1198,47 +1235,105 @@ architecture rtl of cmult_round is
   constant PROD_W : positive := DIN_W + TW_W;    -- one real product
   constant SUM_W  : positive := PROD_W + 1;      -- sum or difference of two products
 
-  -- register 1: inputs (DSP A/B registers)
-  signal yr1, yi1 : signed(DIN_W - 1 downto 0) := (others => '0');
-  signal wr1, wi1 : signed(TW_W - 1 downto 0)  := (others => '0');
-  -- register 2: products (DSP M registers)
-  signal p_rr, p_ii, p_ri, p_ir : signed(PROD_W - 1 downto 0) := (others => '0');
-  -- register 3: complex product (DSP P registers)
-  signal s_re, s_im : signed(SUM_W - 1 downto 0) := (others => '0');
-  -- register 4: rounded and scaled output
+  -- register 4 (shared by both forms): rounded and scaled output
   signal z_re_r, z_im_r : signed(DOUT_W - 1 downto 0) := (others => '0');
 begin
 
-  pipe : process (clk)
-    variable r_re, r_im : signed(SUM_W - 1 downto 0);
+  direct_form : if not THREE_MULT generate
+    -- register 1: inputs (DSP A/B registers)
+    signal yr1, yi1 : signed(DIN_W - 1 downto 0) := (others => '0');
+    signal wr1, wi1 : signed(TW_W - 1 downto 0)  := (others => '0');
+    -- register 2: products (DSP M registers)
+    signal p_rr, p_ii, p_ri, p_ir : signed(PROD_W - 1 downto 0) := (others => '0');
+    -- register 3: complex product (DSP P registers)
+    signal s_re, s_im : signed(SUM_W - 1 downto 0) := (others => '0');
   begin
-    if rising_edge(clk) then
-      if ce = '1' then
-        -- 1: input registers
-        yr1 <= y_re;
-        yi1 <= y_im;
-        wr1 <= w_re;
-        wi1 <= w_im;
-        -- 2: four real products
-        p_rr <= yr1 * wr1;
-        p_ii <= yi1 * wi1;
-        p_ri <= yr1 * wi1;
-        p_ir <= yi1 * wr1;
-        -- 3: post-adder
-        s_re <= resize(p_rr, SUM_W) - resize(p_ii, SUM_W);
-        s_im <= resize(p_ri, SUM_W) + resize(p_ir, SUM_W);
-        -- 4: one rounding, drop SHIFT bits, keep DOUT_W bits
-        r_re := rnd_shift(s_re, SHIFT, RND_MODE);
-        r_im := rnd_shift(s_im, SHIFT, RND_MODE);
-        -- simulation-only check: the dropped integer bits must be pure sign extension
-        assert fits(r_re, DOUT_W) and fits(r_im, DOUT_W)
-          report "cmult_round: result exceeds " & integer'image(DOUT_W) & " bits (overflow)"
-          severity failure;
-        z_re_r <= resize(r_re, DOUT_W);
-        z_im_r <= resize(r_im, DOUT_W);
+
+    pipe : process (clk)
+      variable r_re, r_im : signed(SUM_W - 1 downto 0);
+    begin
+      if rising_edge(clk) then
+        if ce = '1' then
+          -- 1: input registers
+          yr1 <= y_re;
+          yi1 <= y_im;
+          wr1 <= w_re;
+          wi1 <= w_im;
+          -- 2: four real products
+          p_rr <= yr1 * wr1;
+          p_ii <= yi1 * wi1;
+          p_ri <= yr1 * wi1;
+          p_ir <= yi1 * wr1;
+          -- 3: post-adder
+          s_re <= resize(p_rr, SUM_W) - resize(p_ii, SUM_W);
+          s_im <= resize(p_ri, SUM_W) + resize(p_ir, SUM_W);
+          -- 4: one rounding, drop SHIFT bits, keep DOUT_W bits
+          r_re := rnd_shift(s_re, SHIFT, RND_MODE);
+          r_im := rnd_shift(s_im, SHIFT, RND_MODE);
+          -- simulation-only check: the dropped integer bits must be pure sign extension
+          assert fits(r_re, DOUT_W) and fits(r_im, DOUT_W)
+            report "cmult_round: result exceeds " & integer'image(DOUT_W) & " bits (overflow)"
+            severity failure;
+          z_re_r <= resize(r_re, DOUT_W);
+          z_im_r <= resize(r_im, DOUT_W);
+        end if;
       end if;
-    end if;
-  end process pipe;
+    end process pipe;
+  end generate direct_form;
+
+  gauss_form : if THREE_MULT generate
+    constant PROD3_W : positive := DIN_W + 1 + TW_W;     -- (a+b) is one bit wider than a, b
+    constant SUM3_W  : positive := PROD3_W + 1;
+    -- register 1: inputs and the pre-sums
+    signal ya1, yb1 : signed(DIN_W - 1 downto 0)     := (others => '0');
+    signal ys1      : signed(DIN_W downto 0)         := (others => '0');   -- a + b
+    signal wc1, wdm1, wcp1 : signed(TW_W - 1 downto 0) := (others => '0'); -- c, d - c, c + d
+    -- register 2: products
+    signal k1, k2, k3 : signed(PROD3_W - 1 downto 0) := (others => '0');
+    -- register 3: complex product
+    signal t_re, t_im : signed(SUM3_W - 1 downto 0)  := (others => '0');
+  begin
+    assert DIN_W + 1 <= 25 and TW_W <= 18
+      report "cmult_round: THREE_MULT needs DIN_W + 1 <= 25 and TW_W <= 18 for one DSP48E1 per product"
+      severity error;
+
+    pipe3 : process (clk)
+      variable dm, cp   : signed(TW_W downto 0);
+      variable r_re, r_im : signed(SUM3_W - 1 downto 0);
+    begin
+      if rising_edge(clk) then
+        if ce = '1' then
+          -- 1: input registers and pre-sums (a + b, d - c, c + d)
+          dm := resize(w_im, TW_W + 1) - resize(w_re, TW_W + 1);
+          cp := resize(w_re, TW_W + 1) + resize(w_im, TW_W + 1);
+          assert fits(dm, TW_W) and fits(cp, TW_W)
+            report "cmult_round: twiddle pre-sum exceeds " & integer'image(TW_W) & " bits (|w| > 1?)"
+            severity failure;
+          ya1  <= y_re;
+          yb1  <= y_im;
+          ys1  <= resize(y_re, DIN_W + 1) + resize(y_im, DIN_W + 1);
+          wc1  <= w_re;
+          wdm1 <= resize(dm, TW_W);
+          wcp1 <= resize(cp, TW_W);
+          -- 2: three real products
+          k1 <= ys1 * wc1;
+          k2 <= resize(ya1 * wdm1, PROD3_W);
+          k3 <= resize(yb1 * wcp1, PROD3_W);
+          -- 3: post-adder
+          t_re <= resize(k1, SUM3_W) - resize(k3, SUM3_W);
+          t_im <= resize(k1, SUM3_W) + resize(k2, SUM3_W);
+          -- 4: one rounding, same as the four-product form
+          r_re := rnd_shift(t_re, SHIFT, RND_MODE);
+          r_im := rnd_shift(t_im, SHIFT, RND_MODE);
+          assert fits(r_re, DOUT_W) and fits(r_im, DOUT_W)
+            report "cmult_round: result exceeds " & integer'image(DOUT_W) & " bits (overflow)"
+            severity failure;
+          z_re_r <= resize(r_re, DOUT_W);
+          z_im_r <= resize(r_im, DOUT_W);
+        end if;
+      end if;
+    end process pipe3;
+  end generate gauss_form;
 
   z_re <= z_re_r;
   z_im <= z_im_r;
@@ -1248,7 +1343,7 @@ end architecture rtl;
 
 ## `rtl/r2sdf_stage.vhd`
 
-155 lines, sha256(LF) ea73e70a3bdf
+206 lines, sha256(LF) b2b9f5b83cbb
 
 ```vhdl
 -- r2sdf_stage.vhd - one radix-2 DIF single-path delay feedback stage, latency D + 4.
@@ -1270,6 +1365,12 @@ end architecture rtl;
 -- D + CM_LAT = D + 4 enabled clocks relative to the stage input.  The control uses the
 -- same constant for every stage, so the last stage (D = 1, twiddle always 1.0) has no
 -- multiplier but the same four register levels.
+--
+-- TRIVIAL_TW (variant E, only for LOG2D = 1, D = 2): the twiddles of that stage are exactly
+-- W[0] = 1 and W[1] = -j for every N, so the multiplier is replaced by a swap and negate
+-- ((a + jb) * (-j) = b - ja) in front of the same three registers and the same single rounding.
+-- rnd_shift(v * 2**(TW_W-2), TW_W-1) = rnd_shift(v, 1) for all three rounding modes, so the
+-- output is bit-identical (checked exhaustively in Python and by tb_stage / tb_fft).
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -1281,7 +1382,9 @@ entity r2sdf_stage is
     LOG2D    : natural    := 7;            -- D = 2**LOG2D = N / 2**s, 0 .. 9
     DATA_W   : positive   := 18;           -- sample width Q2.(DATA_W-2)
     TW_W     : positive   := 18;           -- twiddle width Q2.(TW_W-2)
-    RND_MODE : rnd_mode_t := CONVERGENT
+    RND_MODE : rnd_mode_t := CONVERGENT;
+    THREE_MULT : boolean   := false;   -- variant D: 3-multiplier complex multiply
+    TRIVIAL_TW : boolean  := false         -- LOG2D = 1 only: swap/negate instead of the multiplier
   );
   port (
     clk  : in  std_logic;
@@ -1329,7 +1432,7 @@ begin
               y_re => y_re, y_im => y_im, fb_re => fb_re, fb_im => fb_im);
 
   ------------------------------------------------------------------ stages with a multiplier
-  with_mult : if LOG2D > 0 generate
+  with_mult : if LOG2D > 0 and not (TRIVIAL_TW and LOG2D = 1) generate
     constant STEP : positive := 2 ** (9 - LOG2D);      -- master-table stride
     constant ONE  : integer  := 2 ** (TW_W - 2);       -- 1.0 in Q2.(TW_W-2)
     type rom_t is array (0 to D - 1) of signed(TW_W - 1 downto 0);
@@ -1365,10 +1468,53 @@ begin
     end process tw;
 
     cm : entity work.cmult_round
-      generic map (DIN_W => DATA_W + 1, TW_W => TW_W, DOUT_W => DATA_W, RND_MODE => RND_MODE)
+      generic map (DIN_W => DATA_W + 1, TW_W => TW_W, DOUT_W => DATA_W, RND_MODE => RND_MODE,
+                   THREE_MULT => THREE_MULT)
       port map (clk => clk, ce => ce, y_re => y_re, y_im => y_im,
                 w_re => w_re, w_im => w_im, z_re => z_re, z_im => z_im);
   end generate with_mult;
+
+  ------------------------------------------------------------------ trivial twiddles (D = 2)
+  -- fill phase, c(0) = 0: W = 1  -> z = y / 2
+  -- fill phase, c(0) = 1: W = -j -> z = (y_im - j*y_re) / 2
+  -- butterfly phase: W = 1.  Same four register levels as cmult_round, no DSP48E1.
+  trivial_stage : if TRIVIAL_TW and LOG2D = 1 generate
+    signal swap         : std_logic;
+    signal r1_re, r1_im : signed(DATA_W + 1 downto 0) := (others => '0');   -- one extra bit for -y
+    signal r2_re, r2_im : signed(DATA_W + 1 downto 0) := (others => '0');
+    signal r3_re, r3_im : signed(DATA_W + 1 downto 0) := (others => '0');
+    signal r4_re, r4_im : signed(DATA_W - 1 downto 0) := (others => '0');
+  begin
+    swap <= (not phase_bf) and c(0);
+    pipe : process (clk)
+      variable q_re, q_im : signed(DATA_W + 1 downto 0);
+    begin
+      if rising_edge(clk) then
+        if ce = '1' then
+          if swap = '1' then
+            r1_re <= resize(y_im, DATA_W + 2);
+            r1_im <= -resize(y_re, DATA_W + 2);
+          else
+            r1_re <= resize(y_re, DATA_W + 2);
+            r1_im <= resize(y_im, DATA_W + 2);
+          end if;
+          r2_re <= r1_re;
+          r2_im <= r1_im;
+          r3_re <= r2_re;
+          r3_im <= r2_im;
+          q_re := rnd_shift(r3_re, 1, RND_MODE);
+          q_im := rnd_shift(r3_im, 1, RND_MODE);
+          assert fits(q_re, DATA_W) and fits(q_im, DATA_W)
+            report "r2sdf_stage: trivial stage result exceeds " & integer'image(DATA_W) & " bits"
+            severity failure;
+          r4_re <= resize(q_re, DATA_W);
+          r4_im <= resize(q_im, DATA_W);
+        end if;
+      end if;
+    end process pipe;
+    z_re <= r4_re;
+    z_im <= r4_im;
+  end generate trivial_stage;
 
   ------------------------------------------------------------------ last stage (D = 1)
   -- Twiddle is always 1.0, so z = rnd_shift(y, 1).  Same four register levels as
@@ -1555,7 +1701,7 @@ end architecture rtl;
 
 ## `rtl/fft_r2sdf.vhd`
 
-121 lines, sha256(LF) f664acaa38dc
+178 lines, sha256(LF) 159df980dad9
 
 ```vhdl
 -- fft_r2sdf.vhd - top level of the radix-2 DIF single-path delay feedback FFT core.
@@ -1581,7 +1727,12 @@ use work.fft_pkg.all;
 entity fft_r2sdf is
   generic (
     LOG2N    : natural range 3 to 10 := 8;
-    RND_MODE : rnd_mode_t            := CONVERGENT
+    RND_MODE : rnd_mode_t            := CONVERGENT;
+    CE_REG        : natural range 0 to 1 := 0;    -- 1: registered, replicated clock enable; every control signal and the input are one clock late (latency + 1) (variant J)
+    THREE_MULT    : natural range 0 to 1 := 0;    -- 1: 3-multiplier complex multiply in the stages (variant D)
+    TRIVIAL_STAGE : natural range 0 to 1 := 0;    -- 1: stage with D = 2 has no multiplier (variant E)
+    TW_W          : natural range 8 to 18 := 18;  -- twiddle width Q2.(TW_W-2), must equal TW_W_GEN of twiddle_pkg (variant C)
+    DATA_W        : natural range 12 to 24 := 18  -- datapath/output width Q2.(DATA_W-2); DATA_W + 1 <= 25 (DSP48E1 A port) (variant B)
   );
   port (
     clk       : in  std_logic;
@@ -1593,13 +1744,12 @@ entity fft_r2sdf is
     out_valid : out std_logic;
     out_sof   : out std_logic;                          -- first sample of a frame
     out_k     : out unsigned(LOG2N - 1 downto 0);       -- frequency bin of this sample
-    out_re    : out signed(17 downto 0);
-    out_im    : out signed(17 downto 0)
+    out_re    : out signed(DATA_W - 1 downto 0);
+    out_im    : out signed(DATA_W - 1 downto 0)
   );
 end entity fft_r2sdf;
 
 architecture rtl of fft_r2sdf is
-  constant DATA_W : positive := 18;
   constant NN     : positive := 2 ** LOG2N;
   constant LAT    : positive := (NN - 1) + 4 * LOG2N;
 
@@ -1615,8 +1765,15 @@ architecture rtl of fft_r2sdf is
 
   type sample_arr_t is array (0 to LOG2N) of signed(DATA_W - 1 downto 0);
 
-  signal ce, zero_in, v_in, warm : std_logic;
+  -- controller outputs (valid in the input clock) ...
+  signal ce_c, zero_in_c, v_in_c, warm_c : std_logic;
+  signal n_c, pos_c      : unsigned(LOG2N - 1 downto 0);
+  -- ... and what the datapath uses: the same signals, delayed by one clock when CE_REG = 1.
+  -- ce_vec(0) serves the valid delay line and 'fresh', ce_vec(s) serves stage s.
+  signal ce_vec          : std_logic_vector(LOG2N downto 0);
+  signal zero_in, v_in, warm, rst_q : std_logic;
   signal n, pos          : unsigned(LOG2N - 1 downto 0);
+  signal in_re_q, in_im_q : signed(15 downto 0);
   signal z_re, z_im      : sample_arr_t;                 -- z(0) = core input, z(s) = stage s output
   signal v_out           : std_logic_vector(0 downto 0);
   signal fresh           : std_logic := '0';             -- last clock edge was enabled
@@ -1625,13 +1782,57 @@ begin
   ctrl : entity work.fft_ctrl
     generic map (LOG2N => LOG2N, LAT => LAT)
     port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
-              ce => ce, zero_in => zero_in, v_in => v_in, warm => warm, n => n, pos => pos);
+              ce => ce_c, zero_in => zero_in_c, v_in => v_in_c, warm => warm_c, n => n_c, pos => pos_c);
+
+  -- CE_REG = 0: the datapath uses the controller outputs directly (original timing).
+  direct : if CE_REG = 0 generate
+    ce_vec  <= (others => ce_c);
+    zero_in <= zero_in_c;
+    v_in    <= v_in_c;
+    warm    <= warm_c;
+    n       <= n_c;
+    pos     <= pos_c;
+    in_re_q <= in_re;
+    in_im_q <= in_im;
+    rst_q   <= rst;
+  end generate direct;
+
+  -- CE_REG = 1: everything the datapath sees is one clock late, so the clock enable is the output
+  -- of a flip-flop (one copy per stage, kept apart with DONT_TOUCH) instead of FSM logic driving
+  -- ~1100 loads. The datapath is a pure time-shifted copy of the CE_REG = 0 one: same outputs,
+  -- one clock later. No reset needed on these registers (rst_q is the delayed reset).
+  registered : if CE_REG = 1 generate
+    signal ce_rep : std_logic_vector(LOG2N downto 0) := (others => '0');
+    attribute dont_touch : string;
+    attribute dont_touch of ce_rep : signal is "true";
+  begin
+    ce_vec <= ce_rep;
+    delay_p : process (clk)
+    begin
+      if rising_edge(clk) then
+        ce_rep  <= (others => ce_c);
+        zero_in <= zero_in_c;
+        v_in    <= v_in_c;
+        warm    <= warm_c;
+        n       <= n_c;
+        pos     <= pos_c;
+        in_re_q <= in_re;
+        in_im_q <= in_im;
+        rst_q   <= rst;
+      end if;
+    end process delay_p;
+  end generate registered;
 
   -- Q1.15 -> Q2.16 (one extra fraction bit); zeros while padding / draining
   in_conv : process (all)
   begin
-    z_re(0) <= shift_left(resize(in_re, DATA_W), 1);
-    z_im(0) <= shift_left(resize(in_im, DATA_W), 1);
+    if DATA_W >= 17 then      -- Q1.15 -> Q2.(DATA_W-2): shift left by DATA_W - 17 (1 for the default 18 bit)
+      z_re(0) <= shift_left(resize(in_re_q, DATA_W), maximum(DATA_W - 17, 0));
+      z_im(0) <= shift_left(resize(in_im_q, DATA_W), maximum(DATA_W - 17, 0));
+    else                      -- narrower datapath: one rounding (variant B), same as model format_input
+      z_re(0) <= resize(rnd_shift(in_re_q, maximum(17 - DATA_W, 1), RND_MODE), DATA_W);
+      z_im(0) <= resize(rnd_shift(in_im_q, maximum(17 - DATA_W, 1), RND_MODE), DATA_W);
+    end if;
     if zero_in = '1' then
       z_re(0) <= (others => '0');
       z_im(0) <= (others => '0');
@@ -1646,15 +1847,17 @@ begin
     c <= resize(n - to_unsigned(OFFS mod NN, LOG2N), LOG2D + 1);   -- low bits = mod 2*D
 
     st : entity work.r2sdf_stage
-      generic map (LOG2D => LOG2D, DATA_W => DATA_W, TW_W => 18, RND_MODE => RND_MODE)
-      port map (clk => clk, ce => ce, c => c,
+      generic map (LOG2D => LOG2D, DATA_W => DATA_W, TW_W => TW_W, RND_MODE => RND_MODE,
+                   THREE_MULT => (THREE_MULT = 1),
+                   TRIVIAL_TW => (TRIVIAL_STAGE = 1))
+      port map (clk => clk, ce => ce_vec(s), c => c,
                 x_re => z_re(s - 1), x_im => z_im(s - 1),
                 z_re => z_re(s), z_im => z_im(s));
   end generate stages;
 
   vdl : entity work.delay_line
     generic map (DEPTH => LAT, WIDTH => 1)
-    port map (clk => clk, ce => ce, d(0) => v_in, q => v_out);
+    port map (clk => clk, ce => ce_vec(0), d(0) => v_in, q => v_out);
 
   -- The output registers hold their value while ce = '0'. out_valid is therefore
   -- qualified with 'fresh' (the last edge was enabled) so that every sample is flagged
@@ -1664,10 +1867,10 @@ begin
   fresh_p : process (clk)
   begin
     if rising_edge(clk) then
-      if rst = '1' then
+      if rst_q = '1' then
         fresh <= '0';
       else
-        fresh <= ce;
+        fresh <= ce_vec(0);
       end if;
     end if;
   end process fresh_p;
@@ -1683,7 +1886,7 @@ end architecture rtl;
 
 ## `sim/run_sim.py`
 
-186 lines, sha256(LF) 0330d196b3d8
+194 lines, sha256(LF) f52d8ddcaa6c
 
 ```python
 """
@@ -1727,7 +1930,15 @@ RTL_ORDER = [
 ]
 SIM_PKGS = ["sim_paths_pkg.vhd"]
 # testbenches that are run once per generic set (gen_vectors.py writes N = 8 .. 1024)
-SWEEPS = {"tb_fft": [{"LOG2N": m} for m in range(3, 11)]}   # N = 8 .. 1024, vectors for every N
+SWEEPS = {
+    "tb_fft": [{"LOG2N": m} for m in range(3, 11)]                        # N = 8 .. 1024, vectors for every N
+              + [{"LOG2N": m, "TRIVIAL_STAGE": 1} for m in (3, 8, 10)]               # variant E: stage D = 2 without multiplier
+              + [{"LOG2N": m, "THREE_MULT": 1} for m in (3, 8, 10)]                 # variant D: 3 multipliers
+              + [{"LOG2N": m, "CE_REG": 1} for m in (3, 8, 10)]               # variant J: registered ce, L + 1
+              + [{"LOG2N": 8, "CE_REG": 1, "THREE_MULT": 1, "TRIVIAL_STAGE": 1}],   # J + D + E together
+    "tb_stage": [{"TRIVIAL": "false"}, {"TRIVIAL": "true"}, {"THREE_MULT": "true"}],
+    "tb_cmult": [{}, {"THREE_MULT": 1}],               # variant D: Gauss form is integer-identical
+}
 
 BAD = ("FAIL", "Error:", "ERROR:", "Failure", "failure)", "error)")
 
@@ -1943,7 +2154,7 @@ end architecture sim;
 
 ## `sim/tb_cmult.vhd`
 
-148 lines, sha256(LF) 9e09a1347256
+151 lines, sha256(LF) 9dd0e3235bec
 
 ```vhdl
 -- tb_cmult.vhd - self-checking test of cmult_round against the Python model.
@@ -1961,7 +2172,10 @@ use work.fft_pkg.all;
 use work.sim_paths_pkg.all;
 
 entity tb_cmult is
-  generic (VEC_FILE : string := VEC_DIR & "/cmult.txt");
+  generic (
+    VEC_FILE   : string  := VEC_DIR & "/cmult.txt";
+    THREE_MULT : natural range 0 to 1 := 0    -- 1: Gauss 3-multiplier form (variant D), must give identical results
+  );
 end entity tb_cmult;
 
 architecture sim of tb_cmult is
@@ -1994,7 +2208,7 @@ begin
   duts : for m in 0 to 2 generate
     dut : entity work.cmult_round
       generic map (DIN_W => DIN_W, TW_W => TW_W, DOUT_W => DOUT_W,
-                   RND_MODE => rnd_mode_t'val(m))
+                   RND_MODE => rnd_mode_t'val(m), THREE_MULT => (THREE_MULT = 1))
       port map (clk => clk, ce => ce,
                 y_re => y_re, y_im => y_im, w_re => w_re, w_im => w_im,
                 z_re => z_re(m), z_im => z_im(m));
@@ -2193,7 +2407,7 @@ end architecture sim;
 
 ## `sim/tb_stage.vhd`
 
-164 lines, sha256(LF) c4fcef9c91e2
+169 lines, sha256(LF) febea27181b0
 
 ```vhdl
 -- tb_stage.vhd - self-checking test of r2sdf_stage against fft_bittrue(trace=...).
@@ -2215,7 +2429,11 @@ use work.fft_pkg.all;
 use work.sim_paths_pkg.all;
 
 entity tb_stage is
-  generic (VEC_SUBDIR : string := VEC_DIR & "/stage/L");
+  generic (
+    VEC_SUBDIR : string  := VEC_DIR & "/stage/L";
+    THREE_MULT : boolean := false;    -- true: stages use the 3-multiplier complex multiply (variant D)
+    TRIVIAL    : boolean := false     -- true: stage with D = 2 uses swap/negate instead of the multiplier
+  );
 end entity tb_stage;
 
 architecture sim of tb_stage is
@@ -2246,7 +2464,8 @@ begin
   begin
 
     dut : entity work.r2sdf_stage
-      generic map (LOG2D => k, DATA_W => DATA_W, TW_W => 18, RND_MODE => CONVERGENT)
+      generic map (LOG2D => k, DATA_W => DATA_W, TW_W => 18, RND_MODE => CONVERGENT,
+                   TRIVIAL_TW => (TRIVIAL and k = 1), THREE_MULT => THREE_MULT)
       port map (clk => clk, ce => ce, c => c, x_re => x_re, x_im => x_im,
                 z_re => z_re, z_im => z_im);
 
@@ -2364,7 +2583,7 @@ end architecture sim;
 
 ## `sim/tb_fft.vhd`
 
-357 lines, sha256(LF) b86f347a0c0a
+364 lines, sha256(LF) 6876946ce6d1
 
 ```vhdl
 -- tb_fft.vhd - self-checking test of the complete fft_r2sdf core against fft_bittrue().
@@ -2397,12 +2616,19 @@ use work.fft_pkg.all;
 use work.sim_paths_pkg.all;
 
 entity tb_fft is
-  generic (LOG2N : natural range 3 to 10 := 3);
+  generic (
+    LOG2N         : natural range 3 to 10 := 3;
+    CE_REG        : natural range 0 to 1  := 0;    -- 1: registered, replicated clock enable, latency + 1 (variant J)
+    THREE_MULT    : natural range 0 to 1  := 0;    -- 1: 3-multiplier complex multiply in every stage (variant D)
+    TRIVIAL_STAGE : natural range 0 to 1  := 0;    -- 1: stage with D = 2 without multiplier (variant E)
+    TW_W          : natural range 8 to 18 := 18;   -- twiddle width (variant C); needs a twiddle_pkg of the same width
+    DATA_W        : natural range 12 to 24 := 18   -- datapath / output width Q2.(DATA_W-2) (variant B)
+  );
 end entity tb_fft;
 
 architecture sim of tb_fft is
   constant N          : positive := 2 ** LOG2N;
-  constant L_EXPECT   : positive := (N - 1) + 4 * LOG2N;
+  constant L_EXPECT   : positive := (N - 1) + 4 * LOG2N + CE_REG;   -- CE_REG adds one input/control register stage
   constant CLK_PERIOD : time     := 10 ns;
   constant MAXS       : positive := 3 * 1024;
   constant NCASES     : positive := 11;
@@ -2423,8 +2649,8 @@ architecture sim of tb_fft is
   signal out_valid : std_logic;
   signal out_sof   : std_logic;
   signal out_k     : unsigned(LOG2N - 1 downto 0);
-  signal out_re    : signed(17 downto 0);
-  signal out_im    : signed(17 downto 0);
+  signal out_re    : signed(DATA_W - 1 downto 0);
+  signal out_im    : signed(DATA_W - 1 downto 0);
   signal all_done  : boolean := false;
 
   function trim(s : string) return string is
@@ -2448,7 +2674,7 @@ begin
   clk <= not clk after CLK_PERIOD / 2 when not all_done else '0';
 
   dut : entity work.fft_r2sdf
-    generic map (LOG2N => LOG2N)
+    generic map (LOG2N => LOG2N, TRIVIAL_STAGE => TRIVIAL_STAGE, THREE_MULT => THREE_MULT, CE_REG => CE_REG, TW_W => TW_W, DATA_W => DATA_W)
     port map (clk => clk, rst => rst, in_valid => in_valid, flush => flush,
               in_re => in_re, in_im => in_im,
               out_valid => out_valid, out_sof => out_sof, out_k => out_k,
@@ -2786,7 +3012,7 @@ puts "Created [file join $root vivado fft_core fft_core.xpr] for $part"
 
 ## `syn/synth_ooc.tcl`
 
-40 lines, sha256(LF) 765076e1ca89
+85 lines, sha256(LF) 6d3e6ceb8abb
 
 ```tcl
 # synth_ooc.tcl - out-of-context synthesis + implementation of fft_r2sdf (trade-off study).
@@ -2795,8 +3021,8 @@ puts "Created [file join $root vivado fft_core fft_core.xpr] for $part"
 # Usage, from the project root:
 #   D:\FPGA\2025.2\Vivado\bin\vivado.bat -mode batch -source syn/synth_ooc.tcl -tclargs <tag> [GENERIC=value ...]
 #   e.g.  -tclargs baseline
-#         -tclargs w20 DATA_W=20
-#         -tclargs n1024 LOG2N=10
+#         -tclargs n1024 LOG2N=10      (K=V or K V both work)
+#         -tclargs rnd_half_up RND_SEL=1   (0 convergent, 1 half-up, 2 truncate)
 # Reports: syn/reports/<tag>/  (utilisation post-synth and post-route, timing summary)
 
 set root   [file normalize [file join [file dirname [info script]] ..]]
@@ -2810,22 +3036,67 @@ set clk_ns 10.0   ;# 100 MHz target (requirement R6)
 
 set tag [lindex $argv 0]
 if {$tag eq ""} { set tag baseline }
+# vivado.bat splits K=V at '=' into two arguments (K and V), so accept both forms.
 set gargs {}
-foreach g [lrange $argv 1 end] { lappend gargs -generic $g }
+set phys_opt 0
+set rest [lrange $argv 1 end]
+for {set i 0} {$i < [llength $rest]} {incr i} {
+  set g [lindex $rest $i]
+  if {[string first = $g] < 0} {
+    incr i
+    set g ${g}=[lindex $rest $i]
+  }
+  # PHYS_OPT=1 is a flow switch, not a generic: run phys_opt_design (fanout replication etc.)
+  if {[string match PHYS_OPT=* $g]} { set phys_opt [string range $g 9 end]; continue }
+  lappend gargs -generic $g
+}
+puts "generics: $gargs"
 set out [file join $root syn reports $tag]
 file mkdir $out
 
-read_vhdl -vhdl2008 [glob [file join $root rtl *.vhd]]
-synth_design -top fft_r2sdf -part $part -mode out_of_context {*}$gargs
+# TW_W=<w> (variant C): swap rtl/twiddle_pkg.vhd for the generated syn/twiddle/twiddle_pkg_w<w>.vhd
+# (model/gen_twiddles.py --tw-w <w>); the default 18-bit package is used when TW_W is absent or 18.
+set rtl_files [glob [file join $root rtl *.vhd]]
+set twi [lsearch -glob $gargs TW_W=*]
+if {$twi >= 0} {
+  set tw [string range [lindex $gargs $twi] 5 end]
+  if {$tw != 18} {
+    set pkg [file join $root syn twiddle twiddle_pkg_w$tw.vhd]
+    if {![file exists $pkg]} { puts "ERROR: $pkg missing (run gen_twiddles.py --tw-w $tw --out syn/twiddle/twiddle_pkg_w$tw.vhd)"; exit 1 }
+    set keep {}
+    foreach f $rtl_files { if {[file tail $f] ne "twiddle_pkg.vhd"} { lappend keep $f } }
+    set rtl_files [concat $keep [list $pkg]]
+  }
+}
+read_vhdl -vhdl2008 $rtl_files
+# RND_SEL=0|1|2 (CONVERGENT|HALF_UP|TRUNCATE) goes through a wrapper: Vivado cannot set an enum generic.
+set top fft_r2sdf
+if {[lsearch -glob $gargs RND_SEL=*] >= 0} {
+  read_vhdl -vhdl2008 [file join $root syn fft_r2sdf_rnd.vhd]
+  set top fft_r2sdf_rnd
+}
+synth_design -top $top -part $part -mode out_of_context {*}$gargs
 create_clock -name clk -period $clk_ns [get_ports clk]
 report_utilization -file [file join $out post_synth_util.rpt]
 
 opt_design
 place_design
+if {$phys_opt} { phys_opt_design }
 route_design
+if {$phys_opt} { phys_opt_design }
 report_utilization              -file [file join $out post_route_util.rpt]
 report_utilization -hierarchical -file [file join $out post_route_util_hier.rpt]
 report_timing_summary           -file [file join $out post_route_timing.rpt]
+# routed design checkpoint: open it with  vivado <path>/post_route.dcp  (schematic, device view, timing paths)
+write_checkpoint -force [file join $out post_route.dcp]
+
+# DSP48E1 internal registers actually used (AREG/BREG/MREG/PREG): shows whether the input/product/output
+# registers sit inside the DSP or were left in fabric flip-flops.
+set fh [open [file join $out dsp_regs.txt] w]
+foreach c [get_cells -hier -filter {REF_NAME == DSP48E1}] {
+  puts $fh "[get_property AREG $c] [get_property BREG $c] [get_property MREG $c] [get_property PREG $c]"
+}
+close $fh
 
 set wns [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 puts "RESULT $tag on $part: WNS = $wns ns at $clk_ns ns period. Reports in $out"
