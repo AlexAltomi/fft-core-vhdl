@@ -18,6 +18,7 @@
 | I | Vivado FFT IP xfft 9.1, pipelined streaming, scaled, 16 in/18 tw (vendor, accuracy not measured) |  |  | 1888 | 523 | 3079 | 12 | 0.5 | 5.695 | 232 |
 | J0 | baseline + phys_opt_design (flow only, no RTL change) | 70.02 | 0.09 | 1483 | 335 | 787 | 28 | 0 | 1.675 | 120 |
 | J | registered + replicated ce (latency L+1, bit-exact) | 70.02 | 0.09 | 1466 | 335 | 849 | 28 | 0 | 2.580 | 135 |
+| J+PO | registered ce + phys_opt_design | 70.02 | 0.09 | 1466 | 335 | 849 | 28 | 0 | 2.580 | 135 |
 | J+D+E | registered ce + 3-multiplier + trivial stage | 70.02 | 0.09 | 1733 | 358 | 895 | 18 | 0 | 1.818 | 122 |
 
 Part xc7z020clg400-1 (stand-in for xc7a100t), Vivado 2025.2 out-of-context, 10 ns clock, one place-and-route per row.

@@ -3,7 +3,7 @@
 Streaming radix-2 single-path delay feedback FFT, N = 256 by default (8 to 1024),
 16-bit Q1.15 input, 18-bit Q2.16 datapath, verified bit-exactly against a Python model.
 Target: xc7a100tcsg324-1 (Nexys 4 DDR part), simulation + synthesis only, no board.
-Full proposal: `doc/FFT_Proposal.docx` (add the file from the proposal doc).
+Full proposal: `doc/FFT_Proposal.docx`.
 Project notes: `doc/PROJECT_NOTEBOOK.md`; every source file verbatim: `doc/SOURCE_SNAPSHOT.md`.
 
 ## Layout
@@ -27,7 +27,7 @@ run_all.py  regenerate everything + run all testbenches
 ## Setup (once)
 
 ```bat
-cd D:\UNI\YEAR_4\SEM1\VHDL\project
+cd D:\UNI\YEAR_4\SEM1\VHDL\fft-core-vhdl
 python -m venv .venv
 .venv\Scripts\activate
 python -m pip install -r requirements.txt
@@ -72,10 +72,13 @@ Precision against floating point is measured separately (SQNR), never by toleran
       0 LSB difference vs the bit-true model, measured L = 19, 87, 287, 1063 = (N-1) + 4*LOG2N)
 - [x] robustness (week 5): tb_fft for N = 8..1024 (all 8 sizes), 29 runs each: random in_valid gaps with junk
       inputs, back-to-back frames, flush mid-frame (zero-padded), in_valid during drain ignored, reset mid-frame
-      and during drain; 0 LSB difference (GHDL; xsim run_all to confirm)
+      and during drain; 0 LSB difference (GHDL and xsim; run_all 25/25 on xsim, 2026-12-06)
 - [x] baseline synthesis (week 6), xc7z020 stand-in, 100 MHz: WNS +0.718 ns, 28 DSP48E1, 1484 LUT
       (335 as SRL), 787 FF, 0 BRAM (N = 1024: WNS +1.309 ns, 36 DSP48E1, 3013 LUT); critical path is the clock-enable fanout (`doc/results/synth_baseline.md`)
-- [ ] trade-offs, report (weeks 7-8)
+- [x] trade-off study (week 7), xc7z020 stand-in: variants A-J measured (`doc/results/tradeoff_table.md`,
+      `doc/plots/sqnr_vs_cost.png`); registered clock enable (J) raises WNS from +0.718 to +2.580 ns for +62 FF and
+      latency L+1; run_all 25/25 on xsim (2026-12-06)
+- [ ] report and presentation (week 8)
 
 ## Git flow
 
